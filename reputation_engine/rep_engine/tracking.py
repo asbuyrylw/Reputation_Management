@@ -317,14 +317,14 @@ def log_action(conn, *, business_id: int, capability: str | None, title: str | N
         # the SAME predicate is repeated here -- a bare `ON CONFLICT (col)` raises 42P10 and rolls
         # back the whole txn (incl. the status change) + 500s the caller. key_col is a fixed literal.
         conn.execute(
-            f"INSERT INTO actions_taken ({cols}) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+            f"INSERT INTO actions_taken ({cols}) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "  # nosec B608
             f"ON CONFLICT ({key_col}) WHERE {key_col} IS NOT NULL DO UPDATE SET "
             f"completed_on=EXCLUDED.completed_on, "
             f"capability=EXCLUDED.capability, area=EXCLUDED.area, platform=EXCLUDED.platform, "
             f"title=EXCLUDED.title, source=EXCLUDED.source, notes=EXCLUDED.notes, logged_at=now()",
             vals)
     else:  # manual one-off action (no FK) -- plain insert
-        conn.execute(f"INSERT INTO actions_taken ({cols}) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", vals)
+        conn.execute(f"INSERT INTO actions_taken ({cols}) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", vals)  # nosec B608
 
 
 def set_status(wo_id: int, status: str, assignee: str | None, notes: str | None,
@@ -487,7 +487,7 @@ def attribute(business_id: int) -> dict:
     with db() as conn:
         runs = conn.execute(
             "SELECT id, started_at, finished_at FROM audit_runs "
-            "WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL "
+            "WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL AND status='complete' "
             "AND COALESCE(mode,'full')<>'fast' ORDER BY id DESC LIMIT 2",
             (business_id,),
         ).fetchall()
@@ -549,7 +549,7 @@ def check_alert(business_id: int) -> dict:
         ).fetchone()
         threshold = float(cfg["alert_threshold"]) if cfg else 0.15
         runs = conn.execute(
-            "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL "
+            "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL AND status='complete' "
             "AND COALESCE(mode,'full')<>'fast' ORDER BY id DESC LIMIT 2", (business_id,),
         ).fetchall()
         if len(runs) < 2:

@@ -13,7 +13,6 @@ fails closed if the caller's `business_id` does not match the row.
 from __future__ import annotations
 
 import logging
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -102,7 +101,7 @@ def mark_status(conn_id: int, status: str, *, last_error: Optional[str] = None,
         params.append(business_id)
     with db() as conn:
         conn.execute(
-            f"UPDATE platform_connections SET status=%s, last_error=%s, updated_at=now() WHERE {where}",
+            f"UPDATE platform_connections SET status=%s, last_error=%s, updated_at=now() WHERE {where}",  # nosec B608
             tuple(params))
         conn.commit()
 
@@ -135,7 +134,7 @@ def set_account_and_meta(conn_id: int, business_id: int, *, account_ref: Optiona
 def list_connections(business_id: int) -> list[dict]:
     with db() as conn:
         rows = conn.execute(
-            f"SELECT {_DTO_COLS} FROM platform_connections WHERE business_id=%s ORDER BY id DESC",
+            f"SELECT {_DTO_COLS} FROM platform_connections WHERE business_id=%s ORDER BY id DESC",  # nosec B608
             (business_id,)).fetchall()
     return [_to_dto(r) for r in rows]
 
@@ -144,7 +143,7 @@ def get_connection(conn_id: int, business_id: Optional[int] = None) -> Optional[
     where = "id=%s" + (" AND business_id=%s" if business_id is not None else "")
     params = (conn_id, business_id) if business_id is not None else (conn_id,)
     with db() as conn:
-        row = conn.execute(f"SELECT {_DTO_COLS} FROM platform_connections WHERE {where}", params).fetchone()
+        row = conn.execute(f"SELECT {_DTO_COLS} FROM platform_connections WHERE {where}", params).fetchone()  # nosec B608
     return _to_dto(row) if row else None
 
 
@@ -155,7 +154,7 @@ def access_token(conn_id: int, business_id: Optional[int] = None) -> Optional[st
     params = (conn_id, business_id) if business_id is not None else (conn_id,)
     with db() as conn:
         row = conn.execute(
-            f"SELECT business_id, access_token_enc FROM platform_connections WHERE {where}", params).fetchone()
+            f"SELECT business_id, access_token_enc FROM platform_connections WHERE {where}", params).fetchone()  # nosec B608
     if not row:
         return None
     return crypto.decrypt(row["access_token_enc"])
@@ -168,7 +167,7 @@ def credentials(conn_id: int, business_id: Optional[int] = None) -> Optional[dic
     params = (conn_id, business_id) if business_id is not None else (conn_id,)
     with db() as conn:
         row = conn.execute(
-            "SELECT id, business_id, kind, token_type, account_ref, profile_ref, external_id, "
+            "SELECT id, business_id, kind, token_type, account_ref, profile_ref, external_id, "  # nosec B608
             "scopes, gbp_access, meta, expires_at, access_token_enc, refresh_token_enc "
             f"FROM platform_connections WHERE {where}", params).fetchone()
     if not row:

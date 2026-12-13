@@ -19,15 +19,19 @@ these. Helpers take an open connection (callers are already inside a `with db() 
 """
 from __future__ import annotations
 
+import re
+
 # Canonical guard fragments -- kept as named constants so the intent is greppable and single-source.
-_AI_FINISHED = "kind='ai_audit' AND finished_at IS NOT NULL"
+_AI_FINISHED = "kind='ai_audit' AND finished_at IS NOT NULL AND status='complete'"
 _FULL = _AI_FINISHED + " AND COALESCE(mode,'full')<>'fast'"
+# `cols` is interpolated into SQL: allow only plain identifiers ("id, finished_at"), never request data.
+_COLS_RE = re.compile(r"[a-z_][a-z0-9_]*(\s*,\s*[a-z_][a-z0-9_]*)*")
 
 
 def latest_full_run(conn, business_id: int, *, after: int | None = None) -> int | None:
     """Newest full (non-fast) ai_audit run id -- the pick for deltas / durable scores / baselines.
     `after` bounds it to runs strictly newer than a given run id (content_impact re-measure)."""
-    sql = "SELECT id FROM audit_runs WHERE business_id=%s AND " + _FULL
+    sql = "SELECT id FROM audit_runs WHERE business_id=%s AND " + _FULL  # nosec B608
     params: list = [business_id]
     if after is not None:
         sql += " AND id > %s"
@@ -43,7 +47,9 @@ def recent_full_runs(conn, business_id: int, *, limit: int | None = 2,
     time-series (limit=None). `cols` lets a caller also select finished_at / started_at; `order`
     'asc' returns them chronologically. Rows are returned as-is (dict rows)."""
     o = "ASC" if order == "asc" else "DESC"
-    sql = f"SELECT {cols} FROM audit_runs WHERE business_id=%s AND {_FULL} ORDER BY id {o}"
+    if not _COLS_RE.fullmatch(cols or ""):
+        raise ValueError(f"recent_full_runs: cols must be plain column names, got {cols!r}")
+    sql = f"SELECT {cols} FROM audit_runs WHERE business_id=%s AND {_FULL} ORDER BY id {o}"  # nosec B608
     if limit is not None:
         sql += " LIMIT %s"
         return conn.execute(sql, (business_id, limit)).fetchall()
@@ -56,11 +62,13 @@ def latest_display_run(conn, business_id: int, *, require_complete: bool = False
     challenge, public teaser, COGS, citation SoV). A 'fast' first-look IS eligible so a brand-new
     tenant sees something. `extra_sql` appends a predicate (e.g. \"AND COALESCE(failed_count,0)>0\"
     or a freshness window) with its `extra_params`."""
-    sql = "SELECT id FROM audit_runs WHERE business_id=%s AND " + _AI_FINISHED
+    sql = "SELECT id FROM audit_runs WHERE business_id=%s AND " + _AI_FINISHED  # nosec B608
     params: list = [business_id]
     if require_complete:
         sql += " AND status='complete'"
     if extra_sql:
+        if ";" in extra_sql or "--" in extra_sql:
+            raise ValueError("latest_display_run: extra_sql must be a single code-defined predicate")
         sql += " " + extra_sql
         params.extend(extra_params)
     sql += " ORDER BY id DESC LIMIT 1"
@@ -73,6 +81,6 @@ def latest_scored_run(conn, business_id: int) -> int | None:
     passed explicitly). kind-scoped + finished, fast-agnostic -- a fast run is still scoreable and
     a valid attach target."""
     r = conn.execute(
-        "SELECT id FROM audit_runs WHERE business_id=%s AND " + _AI_FINISHED +
+        "SELECT id FROM audit_runs WHERE business_id=%s AND " + _AI_FINISHED +  # nosec B608
         " ORDER BY id DESC LIMIT 1", (business_id,)).fetchone()
     return r["id"] if r else None

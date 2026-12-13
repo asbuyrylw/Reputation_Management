@@ -519,8 +519,10 @@ def build_work_orders(gap: dict, business=None, strategy: Optional[dict] = None)
     add("Establish AI-visibility baseline", "ai_visibility_tracking",
         "Run Module 1 audit + gap model; store as the baseline report the client receives.", 0)
     add("Launch review-generation sequence", "review_generation",
-        "Build a GHL automation texting/emailing happy clients a direct Google review link "
-        "post-positive-interaction. Seed reviews mentioning service + locale.", 0)
+        "Build a GHL automation that texts/emails EVERY client a direct Google review link shortly "
+        "after each completed job, with one reminder. Ask all clients alike for an honest review: "
+        "never filter to happy clients first and never suggest what to write (Google's review "
+        "policy forbids review gating and solicited wording).", 0)
     add("Claim/optimize Google Business Profile", "social_publishing",
         "Verify GBP; complete categories, services, photos, NAP consistency; enable reviews.", 1,
         area="local", platform="gbp")

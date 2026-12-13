@@ -21,7 +21,7 @@ def _run(conn, bid, when, rows):
     """Create a finished run `when` (datetime) with answer rows: list of
     (goal_alignment, mentions_contested, failed)."""
     rid = conn.execute(
-        "INSERT INTO audit_runs (business_id, finished_at) VALUES (%s,%s) RETURNING id",
+        "INSERT INTO audit_runs (business_id, finished_at, status) VALUES (%s, %s, 'complete') RETURNING id",
         (bid, when),
     ).fetchone()["id"]
     for ga, con, failed in rows:
@@ -100,7 +100,7 @@ def test_failed_rows_excluded_from_alignment(fresh_schema):
     from rep_engine import timeline_estimator as te
     bid = _biz(conn)
     # one good 0.5 row + one failed NULL-metric row; alignment should be 0.5 not dragged
-    rid = conn.execute("INSERT INTO audit_runs (business_id, finished_at) VALUES (%s, now()) RETURNING id",
+    rid = conn.execute("INSERT INTO audit_runs (business_id, finished_at, status) VALUES (%s, now(), 'complete') RETURNING id",
                        (bid,)).fetchone()["id"]
     conn.execute("INSERT INTO answers (run_id,business_id,engine,prompt,answer_text,goal_alignment,failed) "
                  "VALUES (%s,%s,'e','p','t',0.5,false)", (rid, bid))

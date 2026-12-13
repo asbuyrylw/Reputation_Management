@@ -51,6 +51,10 @@ DOMINANCE_TARGET = float(os.getenv("DOMINANCE_TARGET", "0.6"))
 # Baseline literature-based monthly improvement in goal_alignment for a LOCAL brand
 # under active crowding-out, before we have this client's own data. Conservative.
 BASE_MONTHLY_GAIN = float(os.getenv("BASE_MONTHLY_GAIN", "0.12"))   # PH 3
+# Two measurements closer together than this cannot show a real pace (noise x30/days).
+TIMELINE_MIN_SPAN_DAYS = int(os.getenv("TIMELINE_MIN_SPAN_DAYS", "14"))
+# No projection runs past this many months; longer reads "N+ months" (window["capped"]).
+TIMELINE_MONTHS_CAP = float(os.getenv("TIMELINE_MONTHS_CAP", "36"))
 
 
 
@@ -134,7 +138,7 @@ def _observed_velocity(conn, business_id: int) -> dict:
     available and should dominate the estimate."""
     runs = conn.execute(
         "SELECT id, finished_at FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
-        "AND finished_at IS NOT NULL AND COALESCE(mode,'full')<>'fast' "
+        "AND finished_at IS NOT NULL AND status='complete' AND COALESCE(mode,'full')<>'fast' "
         "ORDER BY id ASC", (business_id,),
     ).fetchall()
     if len(runs) < 2:
@@ -152,6 +156,11 @@ def _observed_velocity(conn, business_id: int) -> dict:
     if g0 is None or g1 is None or not first["finished_at"] or not last["finished_at"]:
         return {"monthly_gain": None, "runs": len(runs), "basis": "insufficient scored data"}
     days = max((last["finished_at"] - first["finished_at"]).days, 1)
+    if days < TIMELINE_MIN_SPAN_DAYS:
+        # two audits days apart can't show a real pace (a 1-day gap x30 inflates noise 30-fold)
+        return {"monthly_gain": None, "runs": len(runs), "span_days": days,
+                "basis": f"audits only {days} day(s) apart; need >= {TIMELINE_MIN_SPAN_DAYS} days "
+                         "for a measured pace"}
     monthly_gain = (g1 - g0) / days * 30.0
     return {"monthly_gain": round(monthly_gain, 4), "runs": len(runs),
             "current_alignment": round(g1, 3), "span_days": days,
@@ -227,9 +236,12 @@ def estimate(business_id: int, quiet: bool = False) -> dict:
     today = date.today()
 
     def to_window(months):
+        capped = months > TIMELINE_MONTHS_CAP
+        months = min(months, TIMELINE_MONTHS_CAP)
         weeks = round(months * 4.345)
         target = today + timedelta(weeks=weeks)
-        return {"months": round(months, 1), "weeks": weeks, "target_date": target.isoformat()}
+        return {"months": round(months, 1), "weeks": weeks, "target_date": target.isoformat(),
+                "capped": capped}
 
     result = {
         "business": biz["name"],
@@ -256,8 +268,14 @@ def estimate(business_id: int, quiet: bool = False) -> dict:
             "competitor activity can shift the timeline."
         ),
     }
+    stalled = vel["monthly_gain"] is not None and vel["monthly_gain"] <= 0
+    result["on_track"] = not stalled
     if remaining <= 0:
         result["status"] = "Target already met -- focus shifts to holding/defending the position."
+    elif stalled:
+        result["status"] = ("Not on track: your measured score has been flat or falling, so no "
+                            "reliable date can be given. The dates shown assume the plan gets back "
+                            "to a normal pace.")
     if not quiet:
         print(json.dumps(result, indent=2, default=str))
     return result

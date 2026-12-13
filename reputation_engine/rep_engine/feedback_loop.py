@@ -97,7 +97,7 @@ def learn(business_id: int, quiet: bool = False) -> dict:
     with db() as conn:
         runs = conn.execute(
             "SELECT id, finished_at FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
-            "AND finished_at IS NOT NULL AND COALESCE(mode,'full')<>'fast' "
+            "AND finished_at IS NOT NULL AND status='complete' AND COALESCE(mode,'full')<>'fast' "
             "ORDER BY id ASC", (business_id,),
         ).fetchall()
         if len(runs) < 2:
@@ -197,7 +197,7 @@ def task_impact(business_id: int) -> dict:
     with db() as conn:
         runs = conn.execute(
             "SELECT id, finished_at FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
-            "AND finished_at IS NOT NULL AND COALESCE(mode,'full')<>'fast' "
+            "AND finished_at IS NOT NULL AND status='complete' AND COALESCE(mode,'full')<>'fast' "
             "ORDER BY id ASC", (business_id,),
         ).fetchall()
         if len(runs) < 2:

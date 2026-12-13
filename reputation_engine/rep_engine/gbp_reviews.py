@@ -26,10 +26,8 @@ from typing import Optional
 
 try:
     from .db import db
-    from . import http as _http
 except ImportError:  # pragma: no cover -- loose-script fallback
     from db import db  # type: ignore
-    import http as _http  # type: ignore
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
 log = logging.getLogger("gbp_reviews")
@@ -341,7 +339,7 @@ def list_review_replies(business_id: int, status_filter: Optional[str] = None) -
     params = (business_id, status_filter) if status_filter else (business_id,)
     with db() as conn:
         rows = conn.execute(
-            "SELECT rr.id, rr.review_id, rr.draft, rr.compliance_pass, rr.compliance_flags, "
+            "SELECT rr.id, rr.review_id, rr.draft, rr.compliance_pass, rr.compliance_flags, "  # nosec B608
             "rr.status, rr.reviewer, rr.reviewed_at, rr.posted_at, rr.external_url, rr.created_at, "
             "rv.author, rv.rating, rv.title AS review_title, rv.body AS review_body, "
             "rv.sentiment, rv.review_url "

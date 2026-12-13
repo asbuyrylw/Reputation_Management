@@ -23,7 +23,7 @@ log = logging.getLogger("lenses")
 def _latest_run(conn, business_id: int):
     r = conn.execute(
         "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
-        "AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1", (business_id,)).fetchone()
+        "AND finished_at IS NOT NULL AND status='complete' ORDER BY id DESC LIMIT 1", (business_id,)).fetchone()
     return r["id"] if r else None
 
 

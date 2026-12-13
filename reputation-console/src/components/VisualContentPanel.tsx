@@ -181,7 +181,7 @@ export function VisualContentPanel({
           )}
           {!videoConfigured && (
             <p className="rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-700 ring-1 ring-inset ring-amber-200">
-              AI video generation is off — set VIDEO_PROVIDER=veo + a Gemini key in .env to render real clips. Video brief works now.
+              AI video generation is off — set VIDEO_PROVIDER=gemini + a Gemini key in .env to render real clips (Gemini Omni). Video brief works now.
             </p>
           )}
 
@@ -217,7 +217,7 @@ export function VisualContentPanel({
                 type="button"
                 onClick={onVideo}
                 disabled={gen.isPending || !videoConfigured}
-                title={videoConfigured ? "Renders in 1-3 minutes." : "Set VIDEO_PROVIDER=veo + a Gemini key in .env to enable AI video."}
+                title={videoConfigured ? "Renders in about a minute." : "Set VIDEO_PROVIDER=gemini + a Gemini key in .env to enable AI video."}
                 className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busyKind === "video" ? <><Spin /> Generating…</> : "AI video"}

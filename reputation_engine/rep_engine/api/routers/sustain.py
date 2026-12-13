@@ -24,6 +24,7 @@ try:
     from ... import challenge as _challenge
     from ... import feedback_loop as _fb
     from ... import local_seo_goals as _lsg
+    from ... import roi_predictor as _roi
     from ... import timeline_estimator as _te
     from ... import tracking as _tracking
 except ImportError:  # pragma: no cover
@@ -31,6 +32,7 @@ except ImportError:  # pragma: no cover
     import challenge as _challenge  # type: ignore
     import feedback_loop as _fb  # type: ignore
     import local_seo_goals as _lsg  # type: ignore
+    import roi_predictor as _roi  # type: ignore
     import timeline_estimator as _te  # type: ignore
     import tracking as _tracking  # type: ignore
 
@@ -100,7 +102,8 @@ def learned_levers(business_id: int = Depends(authorize_business)):
     monthly_gain, confidence = _fb.learned_baseline(business_id)
     # predicted_levers = the industry-baseline per-unit gain in SCORE POINTS (the plan's estimate);
     # levers = what we've actually MEASURED from this business -> the predicted-vs-actual view.
-    predicted = {k: round((v.get("weight", 0) or 0) * 100, 2) for k, v in _acc.LEVERS.items()}
+    # weight is goal_alignment-per-unit; 1 ga = 50 score points (score = (ga+1)/2*100).
+    predicted = {k: round((v.get("weight", 0) or 0) * _roi._GA_TO_POINTS, 2) for k, v in _acc.LEVERS.items()}
     return {
         "baseline": {"monthly_gain": monthly_gain, "confidence": confidence},
         "levers": _fb.learned_lever_weights(business_id),

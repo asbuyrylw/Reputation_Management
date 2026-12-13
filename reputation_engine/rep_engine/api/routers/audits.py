@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from ..deps import authorize_business, get_conn, require_admin
@@ -95,7 +95,7 @@ def cost_breakdown(business_id: int = Depends(authorize_business),
     amounts, so the response flags estimated=true."""
     run = conn.execute(
         "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
-        "AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1", (business_id,),
+        "AND finished_at IS NOT NULL AND status='complete' ORDER BY id DESC LIMIT 1", (business_id,),
     ).fetchone()
     run_id = run["id"] if run else None
     items: list[dict] = []

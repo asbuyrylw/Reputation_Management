@@ -138,6 +138,22 @@ def _rank_signal(conn, business_id: int, prompts: list, topic: str):
     return round(sum(positions) / len(positions), 1) if positions else None
 
 
+def _media_is_live(r) -> bool:
+    """True only when a rich-media / visual piece is verifiably public (see measure_batch())."""
+    r = dict(r)
+    if (r.get("status") or "") == "published":
+        return True
+    meta = r.get("meta")
+    if isinstance(meta, str):
+        try:
+            meta = json.loads(meta or "{}")
+        except ValueError:
+            meta = {}
+    yt = (meta or {}).get("youtube") if isinstance(meta, dict) else None
+    yt = yt or {}
+    return bool(yt.get("url")) and (yt.get("privacy") or "").lower() == "public"
+
+
 def measure_batch(business_id: int, batch_id: int) -> dict:
     """Measure one batch against the latest full audit newer than its baseline. Returns the impact
     record, or {pending: reason} when there's nothing new to measure against yet. Records BOTH the
@@ -180,7 +196,10 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
         # RICH-MEDIA pieces count toward published_total too, else a rich-media-ONLY batch (podcast/
         # slide/explainer/deep_content) is stuck at published_total=0 -> gap_pct nulled -> 'not
         # measurable yet' forever even after the media is live (the exact non-text blind spot). Dormant-
-        # safe: rich_media_drafts may be absent. A rich-media draft is 'live' once approved/published.
+        # safe: rich_media_drafts may be absent. A piece counts as PUBLISHED only with evidence it is live
+        # where engines can read it: a rich-media draft with status 'published', or a visual uploaded
+        # to YouTube as PUBLIC (an unlisted video is not indexed, so AI engines can't find it). Merely
+        # 'approved' counts as approved, never as published.
         rm_rows = []
         try:
             rm_rows = conn.execute(
@@ -191,7 +210,7 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
         try:   # ANY gap-linked visual (video/image/quote_card) counts as a live piece -- gate on
                # batch_id, not kind, so all gap-tied custom visuals fold in uniformly (dormant-safe).
             rm_rows = list(rm_rows) + list(conn.execute(
-                "SELECT kind AS content_type, status FROM visual_assets WHERE batch_id=%s",
+                "SELECT kind AS content_type, status, meta FROM visual_assets WHERE batch_id=%s",
                 (batch_id,)).fetchall())
         except Exception:  # noqa: BLE001 -- visual_assets.batch_id dormant/absent
             pass
@@ -213,13 +232,14 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
             t["approved"] += 1
         if (r["published_status"] or "") == "live":
             t["published"] += 1
-    # Fold rich-media pieces in: 'live' == approved/published (rich media has no assets-row publish flag).
+    # Fold rich-media pieces in: published only when verifiably public (_media_is_live).
     for r in rm_rows:
         ct = r["content_type"] or "rich_media"
         t = per_type.setdefault(ct, {"pieces": 0, "approved": 0, "published": 0})
         t["pieces"] += 1
         if r["status"] in ("approved", "published"):
             t["approved"] += 1
+        if _media_is_live(r):
             t["published"] += 1
     published_total = sum(t["published"] for t in per_type.values())
 

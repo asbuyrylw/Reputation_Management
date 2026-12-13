@@ -24,9 +24,7 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timezone
 from typing import Optional
-from urllib.parse import urlparse
 
 try:
     from .db import db

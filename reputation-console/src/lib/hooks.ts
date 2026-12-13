@@ -2083,7 +2083,7 @@ export function useRenderRichMediaVideo(businessId: number | null) {
   const qc = useQueryClient();
   return useMutation({
     // provider: undefined -> server default (HeyGen verbatim); "heygen_agent" -> v3 Video Agent
-    // (produced: B-roll + motion graphics, non-verbatim); "veo" -> Google generative clip/B-roll.
+    // (produced: B-roll + motion graphics, non-verbatim); "veo" -> Google generative clip/B-roll (now Gemini Omni; the "veo" value is kept for compatibility).
     // "Send back with changes": script/avatar_id/voice_id/aspect/background re-render with edits.
     mutationFn: ({ draftId, provider, script, avatar_id, voice_id, aspect, background }: {
       draftId: number; provider?: "heygen" | "heygen_agent" | "veo";

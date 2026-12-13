@@ -32,14 +32,13 @@ try:
     from .db import db
     from . import http as _http
     from . import cost as _cost
-    from .keyword_research import (_dataforseo_auth, dataforseo_balance, _dfs_labs_location,
-                                   _dfs_clean_kw)
+    from .keyword_research import (_dataforseo_auth, dataforseo_balance, _dfs_labs_location)
 except ImportError:  # pragma: no cover
     from db import db  # type: ignore
     import http as _http  # type: ignore
     import cost as _cost  # type: ignore
     from keyword_research import (_dataforseo_auth, dataforseo_balance, _dfs_labs_location,  # type: ignore
-                                  _dfs_clean_kw)
+                                  )
 
 log = logging.getLogger("dataforseo")
 _BASE = "https://api.dataforseo.com/v3"

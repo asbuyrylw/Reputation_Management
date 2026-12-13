@@ -180,7 +180,7 @@ def update_integration_settings(body: IntegrationSettingsUpdate,
     ph_sql = ", ".join(placeholders)
     with db() as conn:
         conn.execute(
-            f"INSERT INTO integration_settings (business_id, {col_sql}, updated_by, updated_at) "
+            f"INSERT INTO integration_settings (business_id, {col_sql}, updated_by, updated_at) "  # nosec B608
             f"VALUES (%s, {ph_sql}, %s, now()) "
             f"ON CONFLICT (business_id) DO UPDATE SET {set_clause}, updated_by=EXCLUDED.updated_by, "
             f"updated_at=now()",

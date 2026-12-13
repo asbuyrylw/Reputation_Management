@@ -62,11 +62,11 @@ def _image_model() -> str:
     m = (os.getenv("IMAGE_MODEL") or "").strip()
     if m:
         return m
-    # Gemini default = Imagen 4 (high-quality dedicated image model); OpenAI default = gpt-image-1.
-    # imagen-4.0-generate-001 is blocked for new API users (404) and imagen-3.0-generate-002 isn't on
-    # the v1beta endpoint -- imagen-4.0-fast-generate-001 is the available GA model on this endpoint
-    # (verified against the live ListModels + a real predict call). Override via IMAGE_MODEL.
-    return "imagen-4.0-fast-generate-001" if _image_provider() == "gemini" else "gpt-image-1"
+    # Defaults follow each provider's current (non-retired) model. Google shut down every Imagen model
+    # on the Gemini API (imagen-4.0-* 2026-08-17, 404 on ListModels) and names gemini-nano-banana-3 as
+    # the replacement (generateContent path below; live-verified 2026-12-13). OpenAI retired
+    # gpt-image-1 on 2026-10-23; its listed replacement is gpt-image-2.5-flare. Override via IMAGE_MODEL.
+    return "gemini-nano-banana-3" if _image_provider() == "gemini" else "gpt-image-2.5-flare"
 
 
 def _image_key() -> str:
@@ -94,7 +94,9 @@ def _video_provider() -> str:
 
 
 def _video_model() -> str:
-    return (os.getenv("VIDEO_MODEL") or "veo-3.1-fast-generate-preview").strip()
+    # Veo is shut down on the Gemini API (3.1 previews 2026-10-22, 3.0/2.0 2026-06-30); Google's named
+    # replacement is gemini-omni-1.2-flash via the Interactions API (live-verified 2026-12-13).
+    return (os.getenv("VIDEO_MODEL") or "gemini-omni-1.2-flash").strip()
 
 
 def _video_key() -> str:
@@ -317,8 +319,9 @@ def generate_image(business_id: int, prompt: str, *, kind: str = "image", size: 
         return {"ok": False, "error": str(e)}
     if not raw:
         return {"ok": False, "error": "provider returned no image"}
-    fname = (filename or _img_slug(alt or prompt)) + ".png"
-    skey, purl, path, fbytes = _store_bytes(business_id, raw, fname, "image/png")
+    ext, mime = _sniff_image(raw)  # gemini-*-image models return JPEG; never label JPEG bytes as PNG
+    fname = (filename or _img_slug(alt or prompt)) + "." + ext
+    skey, purl, path, fbytes = _store_bytes(business_id, raw, fname, mime)
     # Only a STANDALONE gap-tied image earns independent gap credit. An INLINE article image
     # (kind='content_image') rides inside an article body whose draft already counts for the gap, so it
     # must NOT gap-link -- else each decorative image double-counts pieces_drafted (up to +3/article).
@@ -326,7 +329,7 @@ def generate_image(business_id: int, prompt: str, *, kind: str = "image", size: 
                            else _gap_link_for_wo(business_id, work_order_id, draft_id, alt or prompt))
     vid = _persist(business_id, kind=kind, provider=provider, model=model, prompt=full_prompt,
                    file_path=path, url=None, compliance_note=note, meta=({"alt": alt} if alt else None),
-                   work_order_id=work_order_id, draft_id=draft_id, file_bytes=fbytes, mime="image/png",
+                   work_order_id=work_order_id, draft_id=draft_id, file_bytes=fbytes, mime=mime,
                    storage_key=skey, public_url=purl, batch_id=_i_batch, gap_key=_i_gapkey)
     try:  # itemized cost: one generated image (best-effort)
         from . import cost as _cost
@@ -337,6 +340,15 @@ def generate_image(business_id: int, prompt: str, *, kind: str = "image", size: 
         pass
     return {"ok": True, "visual_id": vid, "file_path": path, "url": purl, "alt": alt or "",
             "provider": provider, "model": model, "compliance_note": note}
+
+
+def _sniff_image(raw: bytes) -> tuple[str, str]:
+    """(extension, mime) from the image's magic bytes; PNG when unknown."""
+    if raw[:3] == b"\xff\xd8\xff":
+        return "jpg", "image/jpeg"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "webp", "image/webp"
+    return "png", "image/png"
 
 
 def _openai_image(prompt: str, model: str, size: str) -> Optional[bytes]:
@@ -601,38 +613,90 @@ def generate_video(business_id: int, prompt: str, *, work_order_id: Optional[int
     key = _video_key()
     hdr = {"Content-Type": "application/json", "x-goog-api-key": key}
     try:
-        start = _http.request_json(
-            "POST", f"{_GEMINI_BASE}/models/{model}:predictLongRunning", headers=hdr,
-            json={"instances": [{"prompt": full_prompt}], "parameters": {"aspectRatio": aspect_ratio}},
-            timeout=60, max_retries=2, guard_redirects=True)
-        if start.failed or not isinstance(start.data, dict) or not start.data.get("name"):
-            return {"ok": False, "error": (start.error if start.failed else "Veo did not return an operation")}
-        op_name = start.data["name"]
-        raw: Optional[bytes] = None
-        for _ in range(_VEO_MAX_POLLS):
-            time.sleep(_VEO_POLL_SECONDS)
-            poll = _http.request_json("GET", f"{_GEMINI_BASE}/{op_name}", headers=hdr,
-                                      timeout=30, max_retries=2, guard_redirects=True)
-            if poll.failed or not isinstance(poll.data, dict):
-                continue
-            if poll.data.get("error"):
-                return {"ok": False, "error": str(poll.data["error"])}
-            if not poll.data.get("done"):
-                continue
-            resp = poll.data.get("response") or {}
-            samples = ((resp.get("generateVideoResponse") or {}).get("generatedSamples")
-                      or resp.get("generatedSamples") or [])
-            sample = (samples[0] if samples else {}) or {}
-            vid_obj = sample.get("video") or {}
-            if vid_obj.get("bytesBase64Encoded"):
-                raw = base64.b64decode(vid_obj["bytesBase64Encoded"])
-            elif vid_obj.get("uri"):
-                raw = _download_video_bytes(vid_obj["uri"])
-            break
-        if not raw:
-            return {"ok": False, "error": "video generation timed out or returned no video"}
+        if not model.startswith("veo"):
+            raw = _omni_video(full_prompt, model, aspect_ratio, hdr)
+            if not raw:
+                return {"ok": False, "error": "video generation returned no video"}
+        else:
+            raw = _veo_video(full_prompt, model, aspect_ratio, hdr)
+            if raw is None or isinstance(raw, dict):
+                return raw or {"ok": False, "error": "video generation timed out or returned no video"}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
+    return _finish_video(business_id, raw, provider, model, full_prompt, note,
+                         work_order_id, draft_id, prompt)
+
+
+def _video_seconds() -> int:
+    """Clip length in whole seconds from VIDEO_SECONDS (default 8), clamped to Omni's 3-15 s range."""
+    try:
+        secs = int(float(os.getenv("VIDEO_SECONDS", "8") or 8))
+    except ValueError:
+        secs = 8
+    return max(3, min(15, secs))
+
+
+def _omni_video(full_prompt: str, model: str, aspect_ratio: str, hdr: dict) -> Optional[bytes]:
+    """Gemini Omni text-to-video via the Interactions API (synchronous; video returned inline as
+    steps[type=model_output].content[type=video].data, base64 MP4)."""
+    ar = aspect_ratio if aspect_ratio in ("16:9", "9:16") else "16:9"
+    res = _http.request_json(
+        "POST", f"{_GEMINI_BASE}/interactions", headers=hdr,
+        json={"model": model, "input": full_prompt,
+              "response_format": {"type": "video", "aspect_ratio": ar,
+                                  "resolution": (os.getenv("VIDEO_RESOLUTION") or "720p").strip(),
+                                  "duration": f"{_video_seconds()}s"}},
+        timeout=900, max_retries=1, guard_redirects=True)
+    if res.failed or not isinstance(res.data, dict):
+        raise RuntimeError(res.error or "omni video failed")
+    for step in res.data.get("steps") or []:
+        if (step or {}).get("type") != "model_output":
+            continue
+        for c in step.get("content") or []:
+            if (c or {}).get("type") == "video":
+                if c.get("data"):
+                    return base64.b64decode(c["data"])
+                if c.get("uri"):
+                    return _download_video_bytes(c["uri"])
+    return None
+
+
+def _veo_video(full_prompt: str, model: str, aspect_ratio: str, hdr: dict):
+    """Legacy Veo long-running path (kept for a VIDEO_MODEL=veo-* override on a platform that still
+    serves Veo). Returns bytes, None on timeout, or an {ok: False} dict on a provider error."""
+    start = _http.request_json(
+        "POST", f"{_GEMINI_BASE}/models/{model}:predictLongRunning", headers=hdr,
+        json={"instances": [{"prompt": full_prompt}], "parameters": {"aspectRatio": aspect_ratio}},
+        timeout=60, max_retries=2, guard_redirects=True)
+    if start.failed or not isinstance(start.data, dict) or not start.data.get("name"):
+        return {"ok": False, "error": (start.error if start.failed else "Veo did not return an operation")}
+    op_name = start.data["name"]
+    raw: Optional[bytes] = None
+    for _ in range(_VEO_MAX_POLLS):
+        time.sleep(_VEO_POLL_SECONDS)
+        poll = _http.request_json("GET", f"{_GEMINI_BASE}/{op_name}", headers=hdr,
+                                  timeout=30, max_retries=2, guard_redirects=True)
+        if poll.failed or not isinstance(poll.data, dict):
+            continue
+        if poll.data.get("error"):
+            return {"ok": False, "error": str(poll.data["error"])}
+        if not poll.data.get("done"):
+            continue
+        resp = poll.data.get("response") or {}
+        samples = ((resp.get("generateVideoResponse") or {}).get("generatedSamples")
+                  or resp.get("generatedSamples") or [])
+        sample = (samples[0] if samples else {}) or {}
+        vid_obj = sample.get("video") or {}
+        if vid_obj.get("bytesBase64Encoded"):
+            raw = base64.b64decode(vid_obj["bytesBase64Encoded"])
+        elif vid_obj.get("uri"):
+            raw = _download_video_bytes(vid_obj["uri"])
+        break
+    return raw
+
+
+def _finish_video(business_id: int, raw: bytes, provider: str, model: str, full_prompt: str,
+                  note, work_order_id, draft_id, prompt: str) -> dict:
     skey, purl, path, fbytes = _store_bytes(business_id, raw, "video.mp4", "video/mp4")
     # Gap-link a gap-tied video (Veo) into the impact loop like rich media, so it earns gap-completion
     # credit + joins content_impact instead of orphaning in visual_assets (shared helper; re-renders
@@ -644,7 +708,7 @@ def generate_video(business_id: int, prompt: str, *, work_order_id: Optional[int
                    storage_key=skey, public_url=purl, batch_id=_v_batch, gap_key=_v_gapkey)
     try:  # itemized cost: video billed per second (Veo). Default 8s clip unless VIDEO_SECONDS set.
         from . import cost as _cost
-        secs = float(os.getenv("VIDEO_SECONDS", "8") or 8)
+        secs = float(_video_seconds() if not model.startswith("veo") else (os.getenv("VIDEO_SECONDS", "8") or 8))
         _cost.record_cost(business_id, None, "video", provider or "veo", "generate_video",
                           units=secs, unit_label="seconds", model=model,
                           detail={"content_type": "video", "api": provider})
@@ -672,7 +736,7 @@ def list_visuals(business_id: int, status: Optional[str] = None,
             # Coalesce url<-public_url: generated images store their durable link in public_url (the
             # object-store URL) and leave url NULL, so returning bare `url` surfaced null and the image
             # never rendered. Prefer url, fall back to public_url; expose public_url explicitly too.
-            "SELECT id, work_order_id, draft_id, kind, provider, model, prompt, file_path, "
+            "SELECT id, work_order_id, draft_id, kind, provider, model, prompt, file_path, "  # nosec B608
             "COALESCE(url, public_url) AS url, public_url, "
             "width, height, status, compliance_note, reviewer, reviewed_at, meta, created_at "
             f"FROM visual_assets WHERE {where} ORDER BY id DESC", tuple(params)).fetchall()

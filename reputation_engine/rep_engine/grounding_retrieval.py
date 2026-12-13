@@ -69,7 +69,7 @@ def retrieve(business_id: int, topic: str, *, limit: int = 6, floor: float | Non
     try:
         with db() as conn:
             rows = conn.execute(
-                f"SELECT id, title, kind, left(content, 1200) AS snippet, "
+                f"SELECT id, title, kind, left(content, 1200) AS snippet, "  # nosec B608
                 f"ts_rank_cd({tsv}, to_tsquery('english', %s)) AS rank "
                 f"FROM source_documents WHERE business_id=%s AND active "
                 f"AND {tsv} @@ to_tsquery('english', %s) "

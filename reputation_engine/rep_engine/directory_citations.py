@@ -12,7 +12,6 @@ high-authority, free, human-submittable destinations. Financial-services-relevan
 
 from __future__ import annotations
 
-from typing import Optional
 
 # (key, name, submit_url, authority, category, financial_relevant)
 _DIRECTORIES = [

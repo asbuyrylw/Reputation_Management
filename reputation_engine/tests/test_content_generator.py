@@ -176,9 +176,9 @@ def test_approve_promotes_to_asset_and_advances_wo(fresh_schema, monkeypatch):
     wo_id = _seed_workorder(conn, bid)
 
     monkeypatch.setattr(cg.llm, "orchestrator_text",
-                        lambda system, user, max_tokens=2200, tier="full": "good content")
+                        lambda system, user, max_tokens=2200, tier="full", **_k: "good content")
     monkeypatch.setattr(cg.llm, "orchestrator_json",
-                        lambda system, user, tier="full": {"score": 0.9, "fixes": []} if "QA reviewer" in system
+                        lambda system, user, tier="full", **_k: {"score": 0.9, "fixes": []} if "QA reviewer" in system
                         else {"pass": True, "flags": []})
     draft_id = cg.generate(bid)[0]
 
@@ -202,9 +202,9 @@ def test_compliance_unavailable_is_not_auto_passed(fresh_schema, monkeypatch):
     _seed_workorder(conn, bid)
 
     monkeypatch.setattr(cg.llm, "orchestrator_text",
-                        lambda system, user, max_tokens=2200, tier="full": "content")
+                        lambda system, user, max_tokens=2200, tier="full", **_k: "content")
     # eval returns ok; compliance returns {} (screener unavailable)
-    def fake_json(system, user, tier="full"):
+    def fake_json(system, user, tier="full", **_k):
         if "QA reviewer" in system:
             return {"score": 0.9, "fixes": []}
         return {}   # compliance unavailable

@@ -110,7 +110,7 @@ def update_business_profile(body: BusinessProfileUpdate,
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No profile fields to update")
     params.append(business_id)
     row = conn.execute(
-        f"UPDATE businesses SET {', '.join(sets)} WHERE id=%s "
+        f"UPDATE businesses SET {', '.join(sets)} WHERE id=%s "  # nosec B608
         "RETURNING id, name, domain, services, industry, goal, contested_terms, geo, regulatory_profile",
         params,
     ).fetchone()

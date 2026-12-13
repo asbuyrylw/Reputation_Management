@@ -38,10 +38,10 @@ GAP_MODEL = "opus"        # the full-tier synthesis
 # Grok/Bing ~= one extra core engine in tokens; Google AI Overview via Serper ~= $0.001 per
 # query, negligible tokens). Before enabling any of them in production, raise the relevant
 # tiers' max_engines and re-run propose_tiers() so prices aren't set against stale COGS.
-DEFAULT_ENGINE_MODELS = ("sonar", "gpt-4o", "opus", "gemini")
+DEFAULT_ENGINE_MODELS = ("sonar", "gpt-6-luna", "opus", "gemini")
 # Per-engine model ids if/when the expansion engines are enabled and priced in (Serper has
 # no token model -> treated as a flat surcharge, not a chat model, so it's omitted here).
-EXPANSION_ENGINE_MODELS = ("grok", "gpt-4o")  # grok billed ~gpt-4o-class; bing via its endpoint
+EXPANSION_ENGINE_MODELS = ("grok", "gpt-6-luna")  # grok at the default rate; bing via its endpoint
 
 # Tier limits (capabilities) + value-based LIST price. The COGS model derives a margin
 # FLOOR (propose_tiers); `list_price` is the headline price we actually charge (value-based,

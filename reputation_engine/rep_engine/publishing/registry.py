@@ -16,13 +16,11 @@ try:
     from .ayrshare import AyrsharePublisher
     from .zernia import ZerniaPublisher
     from .google_business import GoogleBusinessPublisher
-    from .base import Connection
 except ImportError:  # pragma: no cover
     from publishing.wordpress import WordPressPublisher  # type: ignore
     from publishing.ayrshare import AyrsharePublisher  # type: ignore
     from publishing.zernia import ZerniaPublisher  # type: ignore
     from publishing.google_business import GoogleBusinessPublisher  # type: ignore
-    from publishing.base import Connection  # type: ignore
 
 _WP = WordPressPublisher()
 _AYR = AyrsharePublisher()

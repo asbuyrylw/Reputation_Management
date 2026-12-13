@@ -290,7 +290,7 @@ def oauth_callback(kind: str, code: Optional[str] = None, state: Optional[str] =
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "platform mismatch")
     try:
         tok = _oauth.exchange(platform, code, st["redirect_uri"])
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         return RedirectResponse(_oauth.callback_landing(kind, ok=False, reason="exchange_failed"),
                                 status_code=302)
     if not tok.get("ok"):

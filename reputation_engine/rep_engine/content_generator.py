@@ -208,7 +208,7 @@ def _dedupe_title(business_id: int, title: str, *, table: str = "content_drafts"
         cols = "title, content_hash" if table == "content_drafts" else "title"
         with db() as conn:
             rows = conn.execute(
-                f"SELECT {cols} FROM {table} WHERE business_id=%s AND coalesce(status,'') <> 'rejected' "
+                f"SELECT {cols} FROM {table} WHERE business_id=%s AND coalesce(status,'') <> 'rejected' "  # nosec B608
                 f"AND (title = %s OR title ILIKE %s)",
                 (business_id, base, like)).fetchall()
     except Exception as e:  # noqa: BLE001 -- de-dup must never block generation
@@ -756,7 +756,7 @@ def _gen_prompt(biz: dict, wo: dict, asset_type: str, grounding: Optional[dict] 
         "gbp_post": "Write a short Google Business Profile post (80-150 words), friendly and "
                     "local, naturally including a local keyword.",
         "review_request": "Write a short, warm review-request message (SMS + email versions) "
-                          "asking a happy client to leave a Google review, with a placeholder for the link.",
+                          "asking a client for an honest Google review of their experience, with a placeholder for the link. Send it to every client alike; never imply only positive reviews are wanted and never suggest what to write.",
         # Rich-media long-form types generated via the in-house LLM path. (The NotebookLM
         # multi-source path in rich_media_generator.py produces richer output when a key is set;
         # these specs are the deterministic LLM fallback / when routed here directly.)
@@ -2812,7 +2812,6 @@ def _atomize_system(channels: Optional[list] = None, per_platform=1) -> str:
         per_map = {c: max(1, int(per_platform.get(c, 1))) for c in chans}
     else:
         per_map = {c: max(1, int(per_platform or 1)) for c in chans}
-    surfaces = ", ".join(chans)
     hint_lines = "; ".join(_CHANNEL_HINTS[c] for c in chans)
     # atoms_shape shows per_map[c] distinct entries per channel so the model returns that many each.
     atoms_shape = ",".join('{"surface":"%s","text":"..."}' % c for c in chans for _ in range(per_map[c]))
@@ -2994,7 +2993,7 @@ def update_draft(draft_id: int, *, title: Optional[str] = None, body: Optional[s
         sets += ["quality_score=NULL", "compliance_pass=%s", "compliance_flags=%s",
                  "placeholders_pending=%s", "highlighted_sections='[]'::jsonb", "updated_at=now()"]
         args += [comp_pass, json.dumps(comp_flags), json.dumps(placeholders)]
-        conn.execute(f"UPDATE content_drafts SET {', '.join(sets)} WHERE id=%s",
+        conn.execute(f"UPDATE content_drafts SET {', '.join(sets)} WHERE id=%s",  # nosec B608
                      tuple(args) + (draft_id,))
         conn.commit()
     log.info("Draft %d edited (re-screened: compliance_pass=%s)", draft_id, comp_pass)

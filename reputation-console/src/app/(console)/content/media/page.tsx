@@ -295,12 +295,12 @@ function MediaModal({ item, businessId, canEdit, onClose }: { item: MediaItem; b
                 {renderVideo.isPending ? "Starting…" : renderVideo.isSuccess ? "Rendering…" : "▶ Render video"}</button>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] leading-snug text-ink-4"><b>Produced</b> = HeyGen Video Agent adds B-roll + motion graphics (~20–45 min; AI-expands narration — review before publishing). <b>Veo clip</b> = short generative clip.</span>
+              <span className="text-[11.5px] leading-snug text-ink-4"><b>Produced</b> = HeyGen Video Agent adds B-roll + motion graphics (~20–45 min; AI-expands narration — review before publishing). <b>AI clip</b> = short generative clip (Google Gemini Omni).</span>
               <div className="flex shrink-0 items-center gap-2">
                 <button onClick={() => renderVideo.mutate({ draftId: item.id, provider: "heygen_agent" })} disabled={renderVideo.isPending || renderVideo.isSuccess}
                   className="rounded-[10px] border border-indigo/40 bg-indigo-050 px-3 py-1.5 text-[12.5px] font-semibold text-indigo-strong hover:bg-indigo-050/70 disabled:opacity-60">✨ Produced</button>
                 <button onClick={() => renderVideo.mutate({ draftId: item.id, provider: "veo" })} disabled={renderVideo.isPending || renderVideo.isSuccess}
-                  className="rounded-[10px] border border-line bg-white px-3 py-1.5 text-[12.5px] font-semibold text-ink hover:bg-paper disabled:opacity-60">Veo clip</button>
+                  className="rounded-[10px] border border-line bg-white px-3 py-1.5 text-[12.5px] font-semibold text-ink hover:bg-paper disabled:opacity-60">AI clip</button>
               </div>
             </div>
           </div>

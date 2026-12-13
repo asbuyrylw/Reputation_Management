@@ -49,7 +49,7 @@ def daily_usage(platform: str) -> int:
     placeholders = ",".join(["%s"] * len(channels))
     with db() as conn:
         n = conn.execute(
-            f"SELECT COUNT(*) n FROM publish_attempts a JOIN publish_targets t ON t.id=a.target_id "
+            f"SELECT COUNT(*) n FROM publish_attempts a JOIN publish_targets t ON t.id=a.target_id "  # nosec B608
             f"WHERE a.ok AND a.created_at > now() - interval '1 day' AND t.channel IN ({placeholders})",
             tuple(channels)).fetchone()["n"]
         # GBP review replies count toward the GBP quota too

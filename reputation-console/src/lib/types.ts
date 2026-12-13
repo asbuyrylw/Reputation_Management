@@ -968,6 +968,7 @@ export interface ProjWindow {
   months: number;
   weeks: number;
   target_date: string;
+  capped?: boolean;
 }
 export interface LocalSeoGoal {
   business?: string;
@@ -981,6 +982,7 @@ export interface LocalSeoGoal {
   no_data?: boolean;
   note?: string;
   status?: string;
+  on_track?: boolean;
   target_searches?: string[];
   projection?: { optimistic: ProjWindow; expected: ProjWindow; conservative: ProjWindow };
   disclaimer?: string;

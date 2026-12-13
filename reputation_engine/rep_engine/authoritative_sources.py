@@ -19,7 +19,6 @@ must check the ODI/BrokerCheck lookup themselves).
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 try:
     from .db import db
