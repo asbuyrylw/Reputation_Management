@@ -89,7 +89,13 @@ def test_job_enqueue_run_and_conflict(fresh_schema, monkeypatch):
         assert c.post(f"/businesses/{bid}/jobs/nope", headers=h).status_code == 400
 
         # an already-running same-type job -> 409
-        conn.execute("INSERT INTO api_jobs (business_id, job_type, status) VALUES (%s,'citation_analyze','running')", (bid,))
+        # (a finished audit auto-queues citation_analyze as a follow-on -- job_deps -- so mark
+        # that one running if it exists, else insert one; uq_api_jobs_active allows only one)
+        cur = conn.execute("UPDATE api_jobs SET status='running' WHERE business_id=%s "
+                           "AND job_type='citation_analyze' AND status IN ('queued','running')", (bid,))
+        if cur.rowcount == 0:
+            conn.execute("INSERT INTO api_jobs (business_id, job_type, status) "
+                         "VALUES (%s,'citation_analyze','running')", (bid,))
         conn.commit()
         assert c.post(f"/businesses/{bid}/jobs/citation_analyze", headers=h).status_code == 409
 

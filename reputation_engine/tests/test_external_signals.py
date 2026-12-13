@@ -27,7 +27,9 @@ def test_gap_model_includes_fenced_external_signals(fresh_schema, monkeypatch):
     captured: dict = {}
 
     def fake(system, user, **k):
-        captured["system"], captured["user"] = system, user
+        # keep the FIRST call (the synthesis); a later completeness-critic pass reuses the fake
+        captured.setdefault("system", system)
+        captured.setdefault("user", user)
         return {"summary": "ok"}
 
     monkeypatch.setattr(m, "orchestrator_json", fake)
@@ -50,7 +52,7 @@ def test_gap_model_unaffected_when_no_external_signals(fresh_schema, monkeypatch
     conn.execute("INSERT INTO audit_runs (business_id, finished_at, status) VALUES (%s, now(), 'complete')", (bid,))
     conn.commit()
     captured: dict = {}
-    monkeypatch.setattr(m, "orchestrator_json", lambda s, u, **k: captured.update(user=u) or {"summary": "ok"})
+    monkeypatch.setattr(m, "orchestrator_json", lambda s, u, **k: captured.setdefault("user", u) and {"summary": "ok"})
     m.build_gap_model(bid)
     # still present as an empty list -> no behavioral change when there's nothing to add
     assert '"external_signals": []' in captured["user"]

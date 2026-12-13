@@ -96,9 +96,9 @@ def test_add_keyword_and_discover_with_fake_source(fresh_schema):
     # count sentiment scoring calls to prove duplicates aren't re-scored on a re-scan
     calls = {"n": 0}
     real = mm.score_sentiment
-    def counting(text):
+    def counting(text, *a, **k):
         calls["n"] += 1
-        return real(text)
+        return real(text, *a, **k)
     mm.score_sentiment = counting
     try:
         out = mm.discover(bid, sources=["fake"], quiet=True)

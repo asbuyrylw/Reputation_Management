@@ -77,6 +77,10 @@ def test_quota_and_subscription_gate(fresh_schema, monkeypatch):
     monkeypatch.setitem(jobs.JOB_DISPATCH, "audit", lambda bid, args: None)  # no real audit
     conn = fresh_schema
     _admin(conn)
+    # the quota gate is dormant until the super-admin turns the billing master switch on
+    conn.execute("INSERT INTO app_settings (key, value) VALUES ('billing_enabled','true') "
+                 "ON CONFLICT (key) DO UPDATE SET value='true'")  # master switch ON (default OFF)
+    conn.commit()
     with _client() as c:
         h = {"Authorization": f"Bearer {_token(c)}"}
         oid = c.post("/admin/organizations", headers=h, json={"name": "Org"}).json()["id"]

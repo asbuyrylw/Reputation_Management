@@ -70,6 +70,8 @@ def test_checkout_creates_session(fresh_schema, monkeypatch):
     conn = fresh_schema
     org = conn.execute("INSERT INTO organizations (name) VALUES ('Org') RETURNING id").fetchone()["id"]
     _owner(conn, org)
+    conn.execute("INSERT INTO app_settings (key, value) VALUES ('billing_enabled','true') "
+                 "ON CONFLICT (key) DO UPDATE SET value='true'")  # master switch ON (default OFF)
     conn.commit()
     _enable_stripe(monkeypatch)
     cap: list = []
