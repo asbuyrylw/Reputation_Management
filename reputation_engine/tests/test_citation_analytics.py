@@ -20,7 +20,7 @@ def _biz(conn, name="Acme Co", domain="acme.com", contested="MLM"):
 
 def _run(conn, bid, when=None):
     when = when or datetime.now()
-    return conn.execute("INSERT INTO audit_runs (business_id, finished_at) VALUES (%s,%s) RETURNING id",
+    return conn.execute("INSERT INTO audit_runs (business_id, finished_at, status) VALUES (%s, %s, 'complete') RETURNING id",
                         (bid, when)).fetchone()["id"]
 
 

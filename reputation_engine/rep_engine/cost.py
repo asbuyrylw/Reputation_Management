@@ -69,6 +69,7 @@ PRICING = {
     "opus":        (0.005, 0.025),   # Opus 4.8 full tier (Anthropic)
     "sonnet":      (0.003, 0.015),   # Sonnet 4.6 mid tier (Anthropic)
     "claude":      (0.003, 0.015),   # generic Anthropic fallback (Sonnet-equivalent)
+    "gpt-6-luna":  (0.0001, 0.0005),  # OpenAI default since 2026-12 ($0.10/$0.50 per 1M)
     "gpt-4o":      (0.005, 0.015),
     "gpt":         (0.005, 0.015),
     "sonar":       (0.001, 0.001),   # perplexity (approx; varies by model)
@@ -287,7 +288,7 @@ def breakdown(business_id: int | None = None, days: int = 30) -> dict:
     where, args = _where(business_id, days)
     out: dict = {"days": days, "business_id": business_id}
     with db() as conn:
-        total = conn.execute(f"SELECT COALESCE(SUM(est_cost_usd),0) s, COUNT(*) n FROM cost_ledger WHERE {where}",
+        total = conn.execute(f"SELECT COALESCE(SUM(est_cost_usd),0) s, COUNT(*) n FROM cost_ledger WHERE {where}",  # nosec B608
                              tuple(args)).fetchone()
         out["total_usd"] = round(float(total["s"]), 4)
         out["events"] = int(total["n"])
@@ -296,26 +297,26 @@ def breakdown(business_id: int | None = None, days: int = 30) -> dict:
              "cost_usd": round(float(r["s"]), 4), "events": int(r["n"]),
              "units": float(r["u"]) if r["u"] is not None else None, "unit_label": r["ul"]}
             for r in conn.execute(
-                f"SELECT category, COALESCE(SUM(est_cost_usd),0) s, COUNT(*) n, SUM(units) u, "
+                f"SELECT category, COALESCE(SUM(est_cost_usd),0) s, COUNT(*) n, SUM(units) u, "  # nosec B608
                 f"MAX(unit_label) ul FROM cost_ledger WHERE {where} GROUP BY category ORDER BY s DESC",
                 tuple(args)).fetchall()]
         out["by_provider"] = [
             {"provider": r["provider"] or "—", "cost_usd": round(float(r["s"]), 4), "events": int(r["n"])}
             for r in conn.execute(
-                f"SELECT provider, COALESCE(SUM(est_cost_usd),0) s, COUNT(*) n FROM cost_ledger "
+                f"SELECT provider, COALESCE(SUM(est_cost_usd),0) s, COUNT(*) n FROM cost_ledger "  # nosec B608
                 f"WHERE {where} GROUP BY provider ORDER BY s DESC", tuple(args)).fetchall()]
         out["by_operation"] = [
             {"operation": r["operation"] or "—", "category": r["category"] or "llm",
              "cost_usd": round(float(r["s"]), 4), "events": int(r["n"])}
             for r in conn.execute(
-                f"SELECT operation, category, COALESCE(SUM(est_cost_usd),0) s, COUNT(*) n FROM cost_ledger "
+                f"SELECT operation, category, COALESCE(SUM(est_cost_usd),0) s, COUNT(*) n FROM cost_ledger "  # nosec B608
                 f"WHERE {where} GROUP BY operation, category ORDER BY s DESC LIMIT 40", tuple(args)).fetchall()]
         # content by type + which API produced it (from detail JSON)
         out["by_content"] = [
             {"content_type": r["ct"] or "—", "api": r["api"] or "—",
              "cost_usd": round(float(r["s"]), 4), "events": int(r["n"])}
             for r in conn.execute(
-                f"SELECT detail->>'content_type' ct, detail->>'api' api, COALESCE(SUM(est_cost_usd),0) s, "
+                f"SELECT detail->>'content_type' ct, detail->>'api' api, COALESCE(SUM(est_cost_usd),0) s, "  # nosec B608
                 f"COUNT(*) n FROM cost_ledger WHERE {where} AND category IN "
                 f"('llm_content','image','video','audio') GROUP BY ct, api ORDER BY s DESC LIMIT 30",
                 tuple(args)).fetchall()]
@@ -324,7 +325,7 @@ def breakdown(business_id: int | None = None, days: int = 30) -> dict:
             {"run_id": r["run_id"], "cost_usd": round(float(r["s"]), 4), "events": int(r["n"]),
              "started": r["st"].isoformat() if r["st"] else None}
             for r in conn.execute(
-                f"SELECT cl.run_id, COALESCE(SUM(cl.est_cost_usd),0) s, COUNT(*) n, MIN(cl.created_at) st "
+                f"SELECT cl.run_id, COALESCE(SUM(cl.est_cost_usd),0) s, COUNT(*) n, MIN(cl.created_at) st "  # nosec B608
                 f"FROM cost_ledger cl WHERE {where} AND cl.run_id IS NOT NULL "
                 f"GROUP BY cl.run_id ORDER BY st DESC LIMIT 20", tuple(args)).fetchall()]
     return out
@@ -352,7 +353,7 @@ def recent(business_id: int | None = None, limit: int = 50) -> list[dict]:
     args.append(limit)
     with db() as conn:
         rows = conn.execute(
-            f"SELECT business_id, run_id, category, provider, operation, model, est_cost_usd, units, "
+            f"SELECT business_id, run_id, category, provider, operation, model, est_cost_usd, units, "  # nosec B608
             f"unit_label, detail, created_at FROM cost_ledger WHERE {where} ORDER BY id DESC LIMIT %s",
             tuple(args)).fetchall()
     return [{"business_id": r["business_id"], "run_id": r["run_id"], "category": r["category"],

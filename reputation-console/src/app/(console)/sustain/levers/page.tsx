@@ -75,7 +75,7 @@ export default function LeversPage() {
                 <tbody>
                   {levers.map(([k, v]) => {
                     const pred = data.predicted_levers?.[k];
-                    const meas = v * 100;
+                    const meas = v * 50; // goal_alignment per unit -> 0-100 score points (score = (ga+1)/2*100)
                     return (
                       <tr key={k}>
                         <Td>{leverLabel(k)}</Td>

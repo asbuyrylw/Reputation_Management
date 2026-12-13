@@ -93,7 +93,7 @@ def compute(business_id: int, run_id: int | None = None, persist: bool = True, q
             # Exclude the 'fast' first-look tier (rec 9) from the auto-latest pick, so a thin fast run
             # never becomes a durable Narrative-Score trend point that later deltas compare against.
             r = conn.execute("SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
-                             "AND finished_at IS NOT NULL AND COALESCE(mode,'full')<>'fast' "
+                             "AND finished_at IS NOT NULL AND status='complete' AND COALESCE(mode,'full')<>'fast' "
                              "ORDER BY id DESC LIMIT 1", (business_id,)).fetchone()
             if not r:
                 return {"run_id": None, "score": None, "n_answers": 0}

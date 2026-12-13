@@ -8,7 +8,9 @@ def test_tier_model_selection():
     a_cheap, o_cheap = m._model_for("cheap")
     a_full, o_full = m._model_for("full")
     assert a_cheap != a_full      # cheap tier is a different (smaller) model
-    assert o_cheap != o_full
+    # OpenAI's current model (gpt-6-luna, $0.10/$0.50 per 1M) is already cheaper than the old
+    # gpt-4o-mini cheap tier, so the OpenAI cheap tier may legitimately be the same model.
+    assert o_cheap == m.ORCH_MODEL_OPENAI_CHEAP and o_cheap
     # full tier returns the configured headline models
     assert a_full == m.ORCH_MODEL_ANTHROPIC
     assert o_full == m.ORCH_MODEL_OPENAI

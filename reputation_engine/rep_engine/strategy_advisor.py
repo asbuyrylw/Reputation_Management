@@ -143,7 +143,6 @@ def _gap_progress(business_id: int) -> list[dict]:
             imp = conn.execute(
                 "SELECT gap_pct_closed, alignment_delta, sov_delta, measured_at, notes, run_after "
                 "FROM content_impact WHERE batch_id=%s ORDER BY id DESC LIMIT 1", (b["id"],)).fetchone()
-            base = b["baseline"] if isinstance(b["baseline"], dict) else json.loads(b["baseline"] or "{}")
             ctypes = b["content_types"] if isinstance(b["content_types"], list) else json.loads(b["content_types"] or "[]")
 
             gp = _f(imp["gap_pct_closed"]) if imp else None
@@ -208,7 +207,6 @@ def _predict_gap(g: dict) -> dict:
         closed_extra += eff
         eff *= _DIMINISH
         need += 1
-    rate = g["velocity_per_week"]
     eta = None
     if g["weeks_live"] and published:
         pieces_per_week = published / max(0.5, g["weeks_live"])

@@ -52,7 +52,7 @@ This is still a preview API and may drift; re-verify against the live docs if it
 
 Config (all optional; unset -> dormant):
     COMPUTER_USE_PROVIDER=gemini
-    COMPUTER_USE_MODEL=gemini-2.5-computer-use-preview-10-2025
+    COMPUTER_USE_MODEL=gemini-3.8-flash
     COMPUTER_USE_API_KEY=      # falls back to GEMINI_API_KEY
 """
 
@@ -108,7 +108,9 @@ def _cu_key() -> str:
 
 
 def _cu_model() -> str:
-    return (os.getenv("COMPUTER_USE_MODEL") or "gemini-2.5-computer-use-preview-10-2025").strip()
+    # gemini-2.5-computer-use-preview-10-2025 is deprecated (shutdown 2026-07-28 or later); Google's
+    # named replacement gemini-3.8-flash takes the same computer_use tool (live-verified 2026-12-13).
+    return (os.getenv("COMPUTER_USE_MODEL") or "gemini-3.8-flash").strip()
 
 
 def _chromium_installed() -> bool:
@@ -379,6 +381,8 @@ def _call_model(contents: list[dict]) -> tuple[Optional[dict], Optional[dict]]:
         for p in parts_out:
             fc = p.get("functionCall")
             if fc:
+                if p.get("thoughtSignature"):
+                    fc = {**fc, "_thoughtSignature": p["thoughtSignature"]}
                 name = str(fc.get("name") or "")
                 args = fc.get("args") or {}
                 if name.lower() in ("done", "task_complete", "finished"):
@@ -456,7 +460,13 @@ def _loop(run_id: int, business_id: int) -> dict:
             _set_status(run_id, "done")
             _close_run(run_id)
             return {"ok": True, "run_id": run_id, "status": "done"}
-        contents.append({"role": "model", "parts": [{"functionCall": fc}]})
+        # Echo the model's part back WHOLE: Gemini 3 models attach a thoughtSignature beside the
+        # functionCall and reject a later turn whose function-call part lost it.
+        part = {"functionCall": fc}
+        if fc and fc.get("_thoughtSignature"):
+            part = {"functionCall": {k: v for k, v in fc.items() if k != "_thoughtSignature"},
+                    "thoughtSignature": fc["_thoughtSignature"]}
+        contents.append({"role": "model", "parts": [part]})
         live["last_action_name"] = fc.get("name") if fc else action.get("type")
         if _is_submit_like(action):
             _append_step(run_id, {"step": step_idx, "screenshot": path, "action": action,

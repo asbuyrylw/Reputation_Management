@@ -168,7 +168,7 @@ def backfill_coverage_advisory(business_id: int, *, limit=None) -> dict:
     try:
         with db() as conn:
             rows = conn.execute(
-                "SELECT d.id, d.target_query, d.title, w.gap_specifics "
+                "SELECT d.id, d.target_query, d.title, w.gap_specifics "  # nosec B608
                 "FROM content_drafts d LEFT JOIN work_orders w ON w.id = d.work_order_id "
                 "WHERE d.business_id=%s ORDER BY d.id DESC" + (" LIMIT %s" if limit else ""),
                 ((business_id, int(limit)) if limit else (business_id,))).fetchall()

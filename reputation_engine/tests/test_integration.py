@@ -102,10 +102,10 @@ def test_tracking_lifecycle_and_attribution(fresh_schema):
     bid = _seed_business(conn)
 
     # two completed runs: baseline (bad) then improved (good)
-    r1 = conn.execute("INSERT INTO audit_runs (business_id, finished_at) "
-                      "VALUES (%s, now()-interval '20 days') RETURNING id", (bid,)).fetchone()["id"]
-    r2 = conn.execute("INSERT INTO audit_runs (business_id, finished_at) "
-                      "VALUES (%s, now()) RETURNING id", (bid,)).fetchone()["id"]
+    r1 = conn.execute("INSERT INTO audit_runs (business_id, finished_at, status) "
+                      "VALUES (%s, now()-interval '20 days', 'complete') RETURNING id", (bid,)).fetchone()["id"]
+    r2 = conn.execute("INSERT INTO audit_runs (business_id, finished_at, status) "
+                      "VALUES (%s, now(), 'complete') RETURNING id", (bid,)).fetchone()["id"]
     for ga, con, own in [(0.0, True, False)]:
         conn.execute("INSERT INTO answers (run_id,business_id,engine,prompt,answer_text,"
                      "goal_alignment,mentions_contested,surfaces_owned) "
@@ -148,8 +148,8 @@ def test_alert_fires_on_contested_spike(fresh_schema):
     from rep_engine import tracking as tr
     bid = _seed_business(conn)
     conn.execute("INSERT INTO business_config (business_id, alert_threshold) VALUES (%s, 0.15)", (bid,))
-    r1 = conn.execute("INSERT INTO audit_runs (business_id, finished_at) VALUES (%s, now()-interval '10 days') RETURNING id", (bid,)).fetchone()["id"]
-    r2 = conn.execute("INSERT INTO audit_runs (business_id, finished_at) VALUES (%s, now()) RETURNING id", (bid,)).fetchone()["id"]
+    r1 = conn.execute("INSERT INTO audit_runs (business_id, finished_at, status) VALUES (%s, now()-interval '10 days', 'complete') RETURNING id", (bid,)).fetchone()["id"]
+    r2 = conn.execute("INSERT INTO audit_runs (business_id, finished_at, status) VALUES (%s, now(), 'complete') RETURNING id", (bid,)).fetchone()["id"]
     # contested goes from 0% to 100% -> well past threshold
     conn.execute("INSERT INTO answers (run_id,business_id,engine,prompt,answer_text,mentions_contested) VALUES (%s,%s,'e','p','t',false)", (r1, bid))
     conn.execute("INSERT INTO answers (run_id,business_id,engine,prompt,answer_text,mentions_contested) VALUES (%s,%s,'e','p','t',true)", (r2, bid))
@@ -168,7 +168,7 @@ def test_failed_rows_excluded_from_kpi_aggregation(fresh_schema):
     from rep_engine import report_generator as rg, tracking as tr
     bid = _seed_business(conn)
     run_id = conn.execute(
-        "INSERT INTO audit_runs (business_id, finished_at) VALUES (%s, now()) RETURNING id", (bid,)
+        "INSERT INTO audit_runs (business_id, finished_at, status) VALUES (%s, now(), 'complete') RETURNING id", (bid,)
     ).fetchone()["id"]
     # two REAL answers: contested + owned both TRUE -> true rate is 1.0 for each
     for _ in range(2):
@@ -219,10 +219,10 @@ def test_log_asset_explicit_go_live_lands_in_window(fresh_schema):
     conn = fresh_schema
     from rep_engine import tracking as tr
     bid = _seed_business(conn)
-    r1 = conn.execute("INSERT INTO audit_runs (business_id, finished_at) "
-                      "VALUES (%s, now()-interval '20 days') RETURNING id", (bid,)).fetchone()["id"]
-    r2 = conn.execute("INSERT INTO audit_runs (business_id, finished_at) "
-                      "VALUES (%s, now()) RETURNING id", (bid,)).fetchone()["id"]
+    r1 = conn.execute("INSERT INTO audit_runs (business_id, finished_at, status) "
+                      "VALUES (%s, now()-interval '20 days', 'complete') RETURNING id", (bid,)).fetchone()["id"]
+    r2 = conn.execute("INSERT INTO audit_runs (business_id, finished_at, status) "
+                      "VALUES (%s, now(), 'complete') RETURNING id", (bid,)).fetchone()["id"]
     for rid, ga in [(r1, 0.0), (r2, 0.6)]:
         conn.execute("INSERT INTO answers (run_id,business_id,engine,prompt,answer_text,"
                      "goal_alignment,mentions_contested,surfaces_owned) "

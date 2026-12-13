@@ -43,13 +43,11 @@ from urllib.parse import urlparse
 
 try:
     from .db import db
-    from . import http as _http
     from . import serper as _sc
     from .textutils import strip_www as _strip_www
     from . import ai_state_audit as _audit
 except ImportError:  # pragma: no cover -- loose-script fallback
     from db import db  # type: ignore
-    import http as _http  # type: ignore
     import serper as _sc  # type: ignore
     from textutils import strip_www as _strip_www  # type: ignore
     import ai_state_audit as _audit  # type: ignore

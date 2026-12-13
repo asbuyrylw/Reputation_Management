@@ -255,7 +255,7 @@ def challenge_profile(business_id: int, run_id: Optional[int] = None,
         name = biz["name"]
         if run_id is None:
             run = conn.execute(
-                "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL "
+                "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL AND status='complete' "
                 "ORDER BY id DESC LIMIT 1", (business_id,)).fetchone()
             run_id = run["id"] if run else None
         rows = []

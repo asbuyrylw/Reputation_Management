@@ -18,7 +18,7 @@ def _biz(conn, name="Acme Co", contested="MLM"):
 
 
 def _run(conn, bid, rows):
-    rid = conn.execute("INSERT INTO audit_runs (business_id, finished_at) VALUES (%s, now()) RETURNING id",
+    rid = conn.execute("INSERT INTO audit_runs (business_id, finished_at, status) VALUES (%s, now(), 'complete') RETURNING id",
                        (bid,)).fetchone()["id"]
     for ga, con in rows:
         conn.execute("INSERT INTO answers (run_id,business_id,engine,prompt,answer_text,"

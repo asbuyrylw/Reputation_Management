@@ -37,7 +37,7 @@ _SOCIAL = {"briefs": [{
     "visual_concept": "clean checklist graphic", "cta": "Follow for more", "cadence": "2x / week"}]}
 
 
-def _fake_json(system, user, *, business_id, tier="full", operation="agent"):
+def _fake_json(system, user, *, business_id, tier="full", operation="agent", **_k):
     return _VIDEO if operation.endswith("video") else _SOCIAL
 
 
@@ -152,7 +152,7 @@ def test_root_cause_context_is_fenced(fresh_schema, monkeypatch):
     conn.commit()
     seen = {"calls": []}
 
-    def _capture(system, user, *, business_id, tier="full", operation="agent"):
+    def _capture(system, user, *, business_id, tier="full", operation="agent", **_k):
         seen["calls"].append((system, user))
         return {"briefs": []}
 

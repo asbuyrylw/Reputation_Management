@@ -8,7 +8,6 @@ Requires an OAuth connection with gbp_access='approved' (gated at target creatio
 from __future__ import annotations
 
 import os
-from typing import Optional
 
 try:
     from .. import http as _http

@@ -199,7 +199,7 @@ def predict_plan(business_id: int) -> dict:
     # we can't credibly predict timing, so we leave it null rather than invent a number.
     horizon_weeks = None
     if total > 0 and bl_gain and bl_gain > 0:
-        horizon_weeks = max(2, round((total / 100.0) / bl_gain * 4.3))  # points->fraction->months->weeks
+        horizon_weeks = max(2, round((total / _GA_TO_POINTS) / bl_gain * 4.3))  # points->goal_alignment->months->weeks
     # You can't gain past 100: cap the predicted lift at the remaining headroom and scale the
     # per-capability rows proportionally, so a long plan can never surface an impossible "+114" on
     # a 0-100 scale. current_score derives from the latest run's goal_alignment (the canonical score).

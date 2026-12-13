@@ -1574,7 +1574,7 @@ def edit_work_order(
                 f"{_actor(user)} assigned you this task"
                 + (f", due {fields['target_date']}" if fields.get("target_date") else "") + ".",
                 severity="info", dedup_key=f"assigned_wo_{wo_id}_u{assignee_uid}")
-        except Exception as e:  # noqa: BLE001 -- assignment must succeed even if alerting fails
+        except Exception:  # noqa: BLE001 -- assignment must succeed even if alerting fails
             pass
     return {"id": wo_id, **fields}
 

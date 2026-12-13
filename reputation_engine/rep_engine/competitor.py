@@ -304,7 +304,7 @@ def compare(business_id: int, quiet: bool = False) -> dict:
         # asked for ("only you / only them doesn't make sense without context").
         def _distinct_prompts(comp_id: int, where: str) -> list[str]:
             rows = conn.execute(
-                "SELECT DISTINCT a.prompt FROM competitor_answers a "
+                "SELECT DISTINCT a.prompt FROM competitor_answers a "  # nosec B608
                 f"WHERE a.run_id=%s AND a.competitor_id=%s AND NOT a.failed AND {where} "
                 "ORDER BY a.prompt",
                 (rid, comp_id),

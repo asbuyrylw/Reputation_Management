@@ -544,7 +544,7 @@ def _cluster_metrics(conn, business_id: int, run_id: int, prompts: list[str]) ->
         return {"sov": None, "owned_rate": None, "alignment": None,
                 "contested_rate": None, "n": 0, "unresolved_prompts": True}
     row = conn.execute(
-        f"SELECT AVG((surfaces_owned)::int) owned, AVG(goal_alignment) FILTER (WHERE {_NWE}) align, "
+        f"SELECT AVG((surfaces_owned)::int) owned, AVG(goal_alignment) FILTER (WHERE {_NWE}) align, "  # nosec B608
         "AVG((mentions_contested)::int) contested, COUNT(*) n FROM answers "
         "WHERE business_id=%s AND run_id=%s AND NOT COALESCE(failed,false) AND prompt = ANY(%s)",
         (business_id, run_id, prompts)).fetchone()

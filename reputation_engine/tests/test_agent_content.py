@@ -97,6 +97,7 @@ def test_remediation_reentry_does_not_duplicate(fresh_schema, monkeypatch):
     assert r1["status"] == "pending_human_review"
     n1 = conn.execute("SELECT COUNT(*) n FROM content_drafts WHERE business_id=%s",
                       (bid,)).fetchone()["n"]
+    conn.commit()  # end the read txn: remediate()'s ALTER TABLE would wait on its lock forever
     r2 = g.remediate(bid, checkpointer=ckpt)        # re-run while paused
     assert r2.get("duplicate") is True
     n2 = conn.execute("SELECT COUNT(*) n FROM content_drafts WHERE business_id=%s",

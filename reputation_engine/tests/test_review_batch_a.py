@@ -9,8 +9,9 @@ from rep_engine import strategy_generator as sg
 def test_capability_maps_cover_richmedia():
     """#3 — every rich-media/video capability now has an ROI lever + effort + SEO weight, so
     predict_impact scores them (they no longer collapse to roi_score=0 and sort last)."""
+    # "infographic" was removed as a capability by owner decision (strategy_generator.py)
     for cap in ("explainer_video", "podcast_creation", "deep_content", "slide_deck",
-                "infographic", "research_brief", "video_creation"):
+                "research_brief", "video_creation"):
         assert sg._CAPABILITY_TO_LEVER.get(cap), f"{cap} has no ROI lever"
         assert cap in sg._EFFORT, f"{cap} missing effort"
         assert cap in sg._CAPABILITY_SEO, f"{cap} missing SEO weight"

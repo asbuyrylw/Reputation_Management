@@ -37,7 +37,7 @@ def _insert(conn, rid, bid, rows, engine="e"):
 def _run(conn, bid, rows, engine="e"):
     """Create a finished run with answer rows (see _insert for the row shape)."""
     rid = conn.execute(
-        "INSERT INTO audit_runs (business_id, finished_at) VALUES (%s, now()) RETURNING id",
+        "INSERT INTO audit_runs (business_id, finished_at, status) VALUES (%s, now(), 'complete') RETURNING id",
         (bid,),
     ).fetchone()["id"]
     _insert(conn, rid, bid, rows, engine)
@@ -179,7 +179,7 @@ def test_per_engine_breakdown_is_bimodal(fresh_schema):
     from rep_engine import challenge as ch
     bid = _biz(conn, "BimodalCo")
     rid = conn.execute(
-        "INSERT INTO audit_runs (business_id, finished_at) VALUES (%s, now()) RETURNING id",
+        "INSERT INTO audit_runs (business_id, finished_at, status) VALUES (%s, now(), 'complete') RETURNING id",
         (bid,)).fetchone()["id"]
     # one engine knows the business and is unfavourable; another simply doesn't know it
     _insert(conn, rid, bid, [(-0.4, True, "negative", True)] * 8, engine="gemini")

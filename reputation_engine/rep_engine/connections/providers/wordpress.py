@@ -10,7 +10,6 @@ reuses the same Basic credential.
 from __future__ import annotations
 
 import base64
-from typing import Optional
 from urllib.parse import urlparse
 
 try:

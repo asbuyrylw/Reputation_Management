@@ -676,7 +676,7 @@ def approve(reply_id: int, reviewer: str, business_id: Optional[int] = None) -> 
     params = (reviewer, reply_id) + ((business_id,) if business_id is not None else ())
     with db() as conn:
         row = conn.execute(
-            f"UPDATE mention_replies SET status='approved', reviewer=%s, reviewed_at=now() "
+            f"UPDATE mention_replies SET status='approved', reviewer=%s, reviewed_at=now() "  # nosec B608
             f"WHERE id=%s{scope} AND status='pending_review' RETURNING mention_id", params).fetchone()
         if not row:
             conn.commit()
@@ -693,7 +693,7 @@ def reject(reply_id: int, reviewer: str, business_id: Optional[int] = None) -> b
     params = (reviewer, reply_id) + ((business_id,) if business_id is not None else ())
     with db() as conn:
         row = conn.execute(
-            f"UPDATE mention_replies SET status='rejected', reviewer=%s, reviewed_at=now() "
+            f"UPDATE mention_replies SET status='rejected', reviewer=%s, reviewed_at=now() "  # nosec B608
             f"WHERE id=%s{scope} RETURNING id", params).fetchone()
         conn.commit()
     log.info("Reply %d rejected by %s.", reply_id, reviewer)

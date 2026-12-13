@@ -70,7 +70,9 @@ def db_dsn() -> str:
 def conn(db_dsn):
     import psycopg
     from psycopg.rows import dict_row
-    c = psycopg.connect(db_dsn, row_factory=dict_row)
+    # autocommit: a test's own SELECT must not hold a lock open -- code under test runs
+    # ALTER TABLE ... IF NOT EXISTS (needs ACCESS EXCLUSIVE) and would wait on it forever.
+    c = psycopg.connect(db_dsn, row_factory=dict_row, autocommit=True)
     yield c
     c.close()
 

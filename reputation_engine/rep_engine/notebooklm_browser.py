@@ -196,7 +196,6 @@ def _audio_card_keys(page) -> set:
 def _wait_for_new_completed_card(page, before: set, timeout_ms: int, _PWTimeout):
     """Poll until a card appears that is NOT in `before` and reads as completed (has a player / download
     control). Returns its key, or None on timeout."""
-    import time as _t
     deadline = timeout_ms / 1000.0
     waited = 0.0
     while waited < deadline:

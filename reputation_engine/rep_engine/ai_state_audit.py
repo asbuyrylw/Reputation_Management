@@ -84,7 +84,8 @@ SERPER_API_KEY_AIO = os.getenv("SERPER_API_KEY", "")
 # (OpenAI-with-search reuses OPENAI_API_KEY)
 
 ORCH_MODEL_ANTHROPIC = os.getenv("ORCH_MODEL_ANTHROPIC", "claude-opus-4-8")   # PH 7
-ORCH_MODEL_OPENAI = os.getenv("ORCH_MODEL_OPENAI", "gpt-4o")                  # PH 8
+# OpenAI: gpt-4o / gpt-4o-mini shut down 2027-01-14; OpenAI's listed replacement is gpt-6-luna.
+ORCH_MODEL_OPENAI = os.getenv("ORCH_MODEL_OPENAI", "gpt-6-luna")              # PH 8
 # The ANSWER engines (what each assistant SAYS about the business) default to those flagship
 # models, but can be dialed to a cheaper tier INDEPENDENTLY of the orchestrator's synthesis +
 # scoring -- the single biggest answer-cost lever. e.g. ANSWER_MODEL_ANTHROPIC=claude-sonnet-4-6
@@ -100,19 +101,20 @@ _WEB_SEARCH_MAX_USES = int(os.getenv("AUDIT_WEB_SEARCH_MAX_USES", "5"))
 # a smaller model here is the single biggest cost lever; synthesis still uses the
 # full models above. Set to the same value to disable tiering.
 ORCH_MODEL_ANTHROPIC_CHEAP = os.getenv("ORCH_MODEL_ANTHROPIC_CHEAP", "claude-haiku-4-5-20251001")  # PH 7b
-ORCH_MODEL_OPENAI_CHEAP = os.getenv("ORCH_MODEL_OPENAI_CHEAP", "gpt-4o-mini")                       # PH 8b
+ORCH_MODEL_OPENAI_CHEAP = os.getenv("ORCH_MODEL_OPENAI_CHEAP", "gpt-6-luna")                       # PH 8b
 # Mid tier for creative-but-not-strategic work (content generation/revision). Sonnet
 # is materially cheaper than Opus while strong at long-form rewriting; gpt-4o is the
 # OpenAI counterpart. Synthesis (gap model) stays on the full tier.
 ORCH_MODEL_ANTHROPIC_MID = os.getenv("ORCH_MODEL_ANTHROPIC_MID", "claude-sonnet-4-6")               # PH 7c
-ORCH_MODEL_OPENAI_MID = os.getenv("ORCH_MODEL_OPENAI_MID", "gpt-4o")                                # PH 8c
+ORCH_MODEL_OPENAI_MID = os.getenv("ORCH_MODEL_OPENAI_MID", "gpt-6-luna")                                # PH 8c
 
 # Answer-engine model ids -- env-overridable so a retired/renamed id can be fixed in ops
 # without a code change. Gemini's 1.5 line is RETIRED, so the default points at a current
 # model; always verify the exact id against the provider's live model list for your account
 # (preflight_engines() logs the active ids before a paid audit so a stale one is visible).
 PERPLEXITY_MODEL = os.getenv("PERPLEXITY_MODEL", "sonar")                                           # PH 9
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")                                        # PH 12
+# gemini-2.5-flash shut down 2026-12-01 (Google routes it to gemini-3.5-flash-lite, its named replacement).
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")                                        # PH 12
 
 # Gap-model synthesis tier. Default MID (Sonnet): ~5x cheaper than full Opus AND avoids
 # Opus-4.8 prepending reasoning prose ahead of the JSON (which truncated the large gap object
@@ -179,9 +181,9 @@ OPENAI_BASE = os.getenv("OPENAI_BASE_URL", "https://api.openai.com")
 PERPLEXITY_BASE = os.getenv("PERPLEXITY_BASE_URL", "https://api.perplexity.ai")
 GEMINI_BASE = os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com")
 XAI_BASE = os.getenv("XAI_BASE_URL", "https://api.x.ai")
-XAI_MODEL = os.getenv("XAI_MODEL", "grok-2-latest")
+XAI_MODEL = os.getenv("XAI_MODEL", "grok-4.7")  # grok-2 is gone from xAI's model list
 BING_COPILOT_BASE = os.getenv("BING_COPILOT_BASE_URL", "")   # e.g. an Azure OpenAI endpoint
-BING_COPILOT_MODEL = os.getenv("BING_COPILOT_MODEL", "gpt-4o")
+BING_COPILOT_MODEL = os.getenv("BING_COPILOT_MODEL", "gpt-6-luna")
 SERPER_BASE = os.getenv("SERPER_BASE_URL", "https://google.serper.dev")
 
 
@@ -259,8 +261,17 @@ def _model_for(tier: str) -> tuple[str, str]:
 # else (Haiku 4.5, Sonnet 4.6, Opus 4.6 and older, gpt-4o*) accepts temperature.
 _TEMP_UNSUPPORTED_TOKENS = (
     "opus-4-7", "opus-4-8", "fable-5",   # Anthropic
-    "gpt-5", "o1-", "o3-", "o4-",        # OpenAI reasoning tier
+    "gpt-5", "gpt-6", "o1-", "o3-", "o4-",   # OpenAI reasoning tier
 )
+# Reasoning-tier OpenAI models think before answering; the audit answer engine runs them at a low
+# effort so a grounded answer stays inside its timeout and cost (OPENAI_REASONING_EFFORT in .env).
+_OPENAI_REASONING_TOKENS = ("gpt-5", "gpt-6", "o1", "o3", "o4")
+OPENAI_REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "low").strip()
+
+
+def _openai_is_reasoning(model: str) -> bool:
+    m = (model or "").lower()
+    return any(m.startswith(t) for t in _OPENAI_REASONING_TOKENS)
 
 
 def _supports_temperature(model: str) -> bool:
@@ -409,7 +420,7 @@ def build_prompt_battery(b: dict) -> list[str]:
         f"Should I use {name} for {svc}?",
         f"Who runs {name} and what is their reputation?",
         f"What do people on Reddit say about {name}?",
-        f"Is {name} a good choice for a middle-class family?",
+        f"How much does {name} cost, and is it worth the price?",
         f"Alternatives to {name} in {geo}".strip(),
     ]
     # CATEGORY-LOCAL queries: questions where the business should APPEAR (be recommended),
@@ -753,6 +764,8 @@ class OpenAISearchEngine:
         if "YOUR_OPENAI" in OPENAI_API_KEY:
             return _skip()
         body = {"model": self.model, "input": prompt}
+        if _openai_is_reasoning(self.model) and OPENAI_REASONING_EFFORT:
+            body["reasoning"] = {"effort": OPENAI_REASONING_EFFORT}
         if _grounding_enabled():
             body["tools"] = [{"type": "web_search"}]
         res = _llm_http(
@@ -1104,7 +1117,7 @@ def orchestrator_text(system: str, user: str, max_tokens: int = 2000,
         res = _llm_http(
             "POST", f"{OPENAI_BASE}/v1/chat/completions",
             headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
-            json={"model": openai_model, "max_tokens": max_tokens,
+            json={"model": openai_model, "max_completion_tokens": max_tokens,
                   "messages": [{"role": "system", "content": system},
                                {"role": "user", "content": user}]},
             timeout=120,
@@ -1216,7 +1229,7 @@ def _openai_complete(system: str, user: str, tier: str = "full", max_tokens: int
     _, model = _model_for(tier)
     # Structured output: response_format json_object forces valid JSON.
     body = {"model": model,
-            "max_tokens": max_tokens,
+            "max_completion_tokens": max_tokens,  # max_tokens is rejected by reasoning models
             "response_format": {"type": "json_object"},
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}]}
@@ -2451,7 +2464,7 @@ def diff(business_id: int) -> dict:
         # Compare full-audit runs only: a 'fast' first-look run (rec 9) has a reduced, unlensed
         # battery, so diffing it against a full run would report a bogus progress delta.
         runs = conn.execute(
-            "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL "
+            "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL AND status='complete' "
             "AND COALESCE(mode,'full')<>'fast' ORDER BY id DESC LIMIT 2", (business_id,)
         ).fetchall()
         if len(runs) < 2:
@@ -2466,7 +2479,7 @@ def diff(business_id: int) -> dict:
             # goal_alignment excludes wrong-entity answers (shared predicate) so the run-over-run headline
             # delta uses the same denominator as the score itself.
             row = conn.execute(
-                f"SELECT AVG(goal_alignment) FILTER (WHERE {_NWE}) ga, "
+                f"SELECT AVG(goal_alignment) FILTER (WHERE {_NWE}) ga, "  # nosec B608
                 "AVG(CASE WHEN mentions_contested THEN 1 ELSE 0 END) contested_rate, "
                 "AVG(CASE WHEN surfaces_owned THEN 1 ELSE 0 END) owned_rate "
                 "FROM answers WHERE run_id=%s AND NOT COALESCE(failed,false)", (rid,)

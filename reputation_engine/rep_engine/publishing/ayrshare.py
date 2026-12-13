@@ -10,7 +10,6 @@ profile key (encrypted per connection). Host pinned to api.ayrshare.com.
 from __future__ import annotations
 
 import os
-from typing import Optional
 
 try:
     from .. import http as _http

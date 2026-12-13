@@ -23,6 +23,8 @@ except ImportError:  # pragma: no cover
 LOCAL_SEO_TARGET = float(os.getenv("LOCAL_SEO_TARGET", "0.8"))
 # Cap the cold-start estimate so the projected date stays believable (never multi-year on the hero).
 LOCAL_SEO_MONTHS_CAP = float(os.getenv("LOCAL_SEO_MONTHS_CAP", "18"))
+# Two measurements closer together than this cannot show a real pace (noise x30/days).
+TIMELINE_MIN_SPAN_DAYS = int(os.getenv("TIMELINE_MIN_SPAN_DAYS", "14"))
 # Last-resort monthly gain if EVERY grounded signal is unavailable (kept for backward compat). The
 # normal cold-start path now uses the grounded _coldstart_months() model instead of this flat guess.
 _BASE_MONTHLY_GAIN = float(os.getenv("LOCAL_SEO_BASE_GAIN", "0.06"))
@@ -156,12 +158,18 @@ def estimate(business_id: int, quiet: bool = False, persist: bool = False) -> di
 
     monthly_gain: Optional[float] = None
     basis, confidence = "", "low"
+    stalled = False
     if len(history) >= 2:
         _, t0, v0 = history[0]
         _, t1, v1 = history[-1]
-        months = max(0.25, (t1 - t0).days / 30.0)
+        span_days = (t1 - t0).days
+        months = max(0.25, span_days / 30.0)
         delta = v1 - v0
-        if delta > 0:
+        if span_days < TIMELINE_MIN_SPAN_DAYS:
+            delta = None   # checks too close together to show a real pace; use the cold-start model
+        elif delta <= 0:
+            stalled = True
+        if delta is not None and delta > 0:
             monthly_gain = delta / months
             basis = "measured from your own local-rank movement"
             confidence = "high" if len(history) >= 4 else "medium"
@@ -181,9 +189,12 @@ def estimate(business_id: int, quiet: bool = False, persist: bool = False) -> di
     today = date.today()
 
     def win(months: float) -> dict:
+        # cap AFTER widening, so the conservative date honours LOCAL_SEO_MONTHS_CAP too
+        capped = months > LOCAL_SEO_MONTHS_CAP
+        months = min(months, LOCAL_SEO_MONTHS_CAP)
         weeks = round(months * 4.345)
         return {"months": round(months, 1), "weeks": weeks,
-                "target_date": (today + timedelta(weeks=weeks)).isoformat()}
+                "target_date": (today + timedelta(weeks=weeks)).isoformat(), "capped": capped}
 
     result = {
         "business": latest.get("business"),
@@ -202,8 +213,13 @@ def estimate(business_id: int, quiet: bool = False, persist: bool = False) -> di
         },
         "disclaimer": _DISCLAIMER,
     }
+    result["on_track"] = not stalled
     if remaining <= 0:
         result["status"] = "Already on page 1 for most local searches -- focus on holding the position."
+    elif stalled:
+        result["status"] = ("Not on track: your local rankings have been flat or falling across your "
+                            "checks, so no reliable date can be given. The dates shown assume the "
+                            "plan gets back to a normal pace.")
 
     if persist:
         try:

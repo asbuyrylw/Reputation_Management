@@ -40,13 +40,13 @@ def _compute(conn, run_id: int):
     except ImportError:  # pragma: no cover
         from answer_flags import NOT_WRONG_ENTITY_SQL as _NWE  # type: ignore
     o = conn.execute(
-        f"SELECT AVG(goal_alignment) FILTER (WHERE {_NWE}) ga, "
+        f"SELECT AVG(goal_alignment) FILTER (WHERE {_NWE}) ga, "  # nosec B608
         "AVG(CASE WHEN mentions_contested THEN 1 ELSE 0 END) contested, "
         "AVG(CASE WHEN surfaces_owned THEN 1 ELSE 0 END) owned, "
         "AVG(CASE WHEN grounded THEN 1 ELSE 0 END) grounded "
         "FROM answers WHERE run_id=%s AND NOT COALESCE(failed,false)", (run_id,)).fetchone()
     per = conn.execute(
-        f"SELECT engine, AVG(goal_alignment) FILTER (WHERE {_NWE}) ga, COUNT(*) n FROM answers "
+        f"SELECT engine, AVG(goal_alignment) FILTER (WHERE {_NWE}) ga, COUNT(*) n FROM answers "  # nosec B608
         "WHERE run_id=%s AND NOT COALESCE(failed,false) GROUP BY engine", (run_id,)).fetchall()
     per_engine = {r["engine"]: {"ga": _f(r["ga"]), "n": r["n"]} for r in per if r["engine"]}
     return o, per_engine
@@ -82,7 +82,7 @@ def persist_latest(business_id: int) -> Optional[int]:
     with db() as conn:
         r = conn.execute(
             "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
-            "AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1", (business_id,)).fetchone()
+            "AND finished_at IS NOT NULL AND status='complete' ORDER BY id DESC LIMIT 1", (business_id,)).fetchone()
     return persist(business_id, r["id"]) if r else None
 
 

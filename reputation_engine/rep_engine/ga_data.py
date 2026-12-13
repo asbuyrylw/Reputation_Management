@@ -20,11 +20,9 @@ from urllib.parse import urlparse
 try:
     from .db import db
     from .connections import vault as _vault
-    from .gsc_data import _norm_url  # reuse the URL normalizer
 except ImportError:  # pragma: no cover
     from db import db  # type: ignore
     from connections import vault as _vault  # type: ignore
-    from gsc_data import _norm_url  # type: ignore
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
 log = logging.getLogger("ga_data")

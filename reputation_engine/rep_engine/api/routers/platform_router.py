@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from .. import flags
-from ..deps import get_conn, get_current_user, require_super_admin
+from ..deps import get_conn, require_super_admin
 
 router = APIRouter(prefix="/platform", tags=["platform"])
 

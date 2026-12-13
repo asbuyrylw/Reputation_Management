@@ -66,7 +66,6 @@ def _significant_terms(texts: list[str], min_docs: int = 2, top: int = 40) -> li
         doc_bi.append(bi)
         for w in toks:
             freq[w] += 1
-    n = len(texts) or 1
     def docs_with(term, kind):
         docs = doc_bi if kind == "bi" else doc_uni
         return sum(1 for d in docs if term in d)

@@ -162,9 +162,11 @@ export default function DashboardPage() {
 
   // v2 dashboard props — AI projection ETA, local goal ETA, and the worst-scoring answers.
   const aiExp = ((timeline as Json | undefined)?.projection as Json | undefined)?.expected as Json | undefined;
-  const aiDate = aiExp?.target_date as string | undefined;
-  const aiMonths = (aiExp?.months as number | undefined) ?? null;
-  const localExpDate = localGoal?.projection?.expected?.target_date;
+  // A measured stall (on_track === false) means no date is reliable: show none rather than a promise.
+  const aiOnTrack = (timeline as Json | undefined)?.on_track !== false;
+  const aiDate = aiOnTrack ? (aiExp?.target_date as string | undefined) : undefined;
+  const aiMonths = aiOnTrack ? ((aiExp?.months as number | undefined) ?? null) : null;
+  const localExpDate = localGoal?.on_track === false ? undefined : localGoal?.projection?.expected?.target_date;
   const worstAnswers = (answers ?? [])
     .filter((a) => !a.failed && a.goal_alignment != null)
     .sort((a, b) => (a.goal_alignment ?? 0) - (b.goal_alignment ?? 0))
@@ -308,7 +310,7 @@ export default function DashboardPage() {
           <TwoFronts ai={aiFront} seo={seoFront} />
 
           {/* v2 — your two goals: AI reputation + local page-1. */}
-          <TwoGoals score={score} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} localGoal={localGoal} />
+          <TwoGoals score={score} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} localGoal={localGoal} aiOffTrack={!aiOnTrack} />
 
           {/* Primary-challenge diagnosis: is this an awareness gap (faster to fill) or an entrenched
               negative narrative (slower to crowd out)? Explains the score before the plan prescribes. */}
@@ -339,7 +341,7 @@ export default function DashboardPage() {
             <div className="space-y-5">
               <Card>
                 <div className="mb-3 text-base font-semibold tracking-tight text-ink">Your score over time (0–100)</div>
-                <ScoreTrend series={s} goal={goalScore} projected={goalScore} />
+                <ScoreTrend series={s} goal={goalScore} />
               </Card>
               <VisibilityTrendChart businessId={businessId} />
             </div>

@@ -11,7 +11,7 @@ import { Term } from "./Term";
 import { repScore } from "@/lib/repScore";
 
 type Json = Record<string, unknown>;
-type Window = { months?: number; weeks?: number; target_date?: string };
+type Window = { months?: number; weeks?: number; target_date?: string; capped?: boolean };
 type Lever = {
   lever?: string;
   unit?: string;
@@ -69,7 +69,7 @@ function fmtDate(d?: string | null): string {
 }
 
 function confidenceNote(c: string | undefined): string {
-  if (c === "high") return "We've measured your real pace across several audits, so this date is firm.";
+  if (c === "high") return "Based on your measured pace across several audits — our most reliable estimate, though AI answers still shift.";
   if (c === "medium") return "Based on early measured movement — it'll firm up with another audit or two.";
   return "This is an early estimate from a baseline model. It sharpens after your next audit measures your real pace.";
 }
@@ -83,22 +83,28 @@ export function TimelineView({ timeline, acceleration }: { timeline: Json; accel
   const optimistic = proj.optimistic as Window | undefined;
   const conservative = proj.conservative as Window | undefined;
   const levers = (acceleration?.levers_ranked_by_impact as Lever[] | undefined) ?? [];
+  const offTrack = timeline.on_track === false;
+  const status = timeline.status as string | undefined;
+  const capNote = (w?: Window) => (w?.capped ? " or later" : "");
 
   return (
     <div className="space-y-4">
       {/* projected finish hero */}
       <Card>
         <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Projected finish</div>
+        {offTrack && status && (
+          <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-800">{status}</div>
+        )}
         <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="text-3xl font-bold text-slate-900">{fmtDate(expected?.target_date)}</span>
+          <span className="text-3xl font-bold text-slate-900">{fmtDate(expected?.target_date)}{capNote(expected)}</span>
           <span className="text-sm text-slate-500">
             (~{expected?.months ?? "—"} months) to reach your goal of {goal ?? "—"}/100
           </span>
         </div>
         {(optimistic || conservative) && (
           <ul className="mt-2 list-disc space-y-0.5 pl-6 text-sm text-slate-600">
-            <li>If things go well: <span className="font-medium text-slate-800">{fmtDate(optimistic?.target_date)}</span></li>
-            <li>If slower: <span className="font-medium text-slate-800">{fmtDate(conservative?.target_date)}</span></li>
+            <li>If things go well: <span className="font-medium text-slate-800">{fmtDate(optimistic?.target_date)}{capNote(optimistic)}</span></li>
+            <li>If slower: <span className="font-medium text-slate-800">{fmtDate(conservative?.target_date)}{capNote(conservative)}</span></li>
           </ul>
         )}
         {confidence && (

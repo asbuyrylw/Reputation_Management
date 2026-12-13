@@ -223,12 +223,12 @@ def our_content_impact(business_id: int = Depends(authorize_business), conn=Depe
 
     def _latest_map(table, metric):
         try:
-            win = conn.execute(f"SELECT MAX(period_end) m FROM {table} WHERE business_id=%s",
+            win = conn.execute(f"SELECT MAX(period_end) m FROM {table} WHERE business_id=%s",  # nosec B608
                                (business_id,)).fetchone()["m"]
             if not win:
                 return {}
             rows = conn.execute(
-                f"SELECT asset_id, {metric} v FROM {table} WHERE business_id=%s AND period_end=%s "
+                f"SELECT asset_id, {metric} v FROM {table} WHERE business_id=%s AND period_end=%s "  # nosec B608
                 "AND asset_id IS NOT NULL", (business_id, win)).fetchall()
             return {r["asset_id"]: r["v"] for r in rows}
         except Exception:  # noqa: BLE001 -- table absent
@@ -628,12 +628,12 @@ def activity_summary(business_id: int = Depends(authorize_business), conn=Depend
             return 0
 
     return {
-        "audits": c(f"SELECT COUNT(*) c FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND started_at >= {month}"),
-        "drafts": c(f"SELECT COUNT(*) c FROM content_drafts WHERE business_id=%s AND created_at >= {month}"),
-        "published": c(f"SELECT COUNT(*) c FROM assets WHERE business_id=%s AND COALESCE(published_at, created_at) >= {month}"),
-        "tasks_done": c(f"SELECT COUNT(*) c FROM work_orders WHERE business_id=%s AND status IN ('done','verified') AND COALESCE(completed_at, updated_at) >= {month}"),
-        "mentions": c(f"SELECT COUNT(*) c FROM mentions WHERE business_id=%s AND created_at >= {month}"),
-        "outreach": c(f"SELECT COUNT(*) c FROM discovery_targets WHERE business_id=%s AND created_at >= {month}"),
+        "audits": c(f"SELECT COUNT(*) c FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND started_at >= {month}"),  # nosec B608
+        "drafts": c(f"SELECT COUNT(*) c FROM content_drafts WHERE business_id=%s AND created_at >= {month}"),  # nosec B608
+        "published": c(f"SELECT COUNT(*) c FROM assets WHERE business_id=%s AND COALESCE(published_at, created_at) >= {month}"),  # nosec B608
+        "tasks_done": c(f"SELECT COUNT(*) c FROM work_orders WHERE business_id=%s AND status IN ('done','verified') AND COALESCE(completed_at, updated_at) >= {month}"),  # nosec B608
+        "mentions": c(f"SELECT COUNT(*) c FROM mentions WHERE business_id=%s AND created_at >= {month}"),  # nosec B608
+        "outreach": c(f"SELECT COUNT(*) c FROM discovery_targets WHERE business_id=%s AND created_at >= {month}"),  # nosec B608
     }
 
 

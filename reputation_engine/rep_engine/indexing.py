@@ -21,9 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from datetime import datetime, timezone
 from typing import Optional
-from urllib.parse import quote
 
 try:
     from .db import db

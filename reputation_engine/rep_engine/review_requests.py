@@ -10,7 +10,6 @@ snapshot (cid) we already ingest, falling back to a Google search link.
 
 from __future__ import annotations
 
-from typing import Optional
 from urllib.parse import quote_plus
 
 try:
@@ -35,10 +34,16 @@ def review_link(business_id: int) -> dict:
     name = (b or {}).get("name") or ""
     geo = (b or {}).get("geo") or ""
     place = _latest_place(business_id)
-    cid = place.get("cid")
-    if cid:
-        write_url = f"https://search.google.com/local/writereview?placeid={quote_plus(str(cid))}"
-        listing_url = f"https://www.google.com/maps?cid={quote_plus(str(cid))}"
+    ident = str(place.get("cid") or "").strip()
+    # Google's write-review deep link only accepts a Place ID ("ChIJ..."). A numeric CID there opens a
+    # broken page, so for a CID we link the listing itself (it carries the "Write a review" button).
+    if ident.startswith("ChIJ"):
+        write_url = f"https://search.google.com/local/writereview?placeid={quote_plus(ident)}"
+        listing_url = f"https://www.google.com/maps/place/?q=place_id:{quote_plus(ident)}"
+        source = "google_place_id"
+    elif ident.isdigit():
+        listing_url = f"https://www.google.com/maps?cid={ident}"
+        write_url = listing_url
         source = "google_place_cid"
     else:
         q = quote_plus(f"{name} {geo} reviews".strip())
@@ -55,8 +60,8 @@ def templates(business_id: int) -> dict:
         b = conn.execute("SELECT name FROM businesses WHERE id=%s", (business_id,)).fetchone()
     name = (b or {}).get("name") or "us"
     link = review_link(business_id)["write_review_url"]
-    sms = (f"Hi {{first_name}}, thanks for choosing {name}! If we earned it, a quick Google review "
-           f"would mean a lot: {link}")
+    sms = (f"Hi {{first_name}}, thanks for choosing {name}! Would you leave an honest Google review "
+           f"of your experience? {link}")
     email_subject = f"Would you share your experience with {name}?"
     email_body = (f"Hi {{first_name}},\n\nThank you for trusting {name}. If you have a moment, a short "
                   f"Google review helps others find us and tells us how we did:\n{link}\n\n"
