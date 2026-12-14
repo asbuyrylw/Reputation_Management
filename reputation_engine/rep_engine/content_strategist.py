@@ -39,12 +39,14 @@ try:
     from . import business_profile as _bp
     from . import topical_authority as _ta
     from . import cost
+    from . import contested_guard as _cgd
 except ImportError:  # pragma: no cover -- loose-script fallback
     from db import db  # type: ignore
     import ai_state_audit as _audit  # type: ignore
     import business_profile as _bp  # type: ignore
     import topical_authority as _ta  # type: ignore
     import cost  # type: ignore
+    import contested_guard as _cgd  # type: ignore
 
 log = logging.getLogger("content_strategist")
 
@@ -125,7 +127,8 @@ _SYSTEM_BASE = (
     "gap_source (short string naming the gap origin, e.g. 'missing owned content', 'competitor "
     "analysis', 'topical authority', 'keyword intent'), "
     "target_queries (array of the exact weak AI questions / keywords this campaign answers -- pull "
-    "these VERBATIM from weak_queries[].prompt, competitor_defense[].query, and the keyword lists), "
+    "these VERBATIM from weak_queries[].prompt, competitor_defense[].query, and the keyword lists; "
+    "never from contested_queries), "
     "priority (integer 1..N, 1 = highest leverage), "
     "pillar ({title, content_type ('article'), why}), "
     "clusters (array of 6-12 {title, content_type (one of 'blog'|'faq'|'article'), "
@@ -134,9 +137,14 @@ _SYSTEM_BASE = (
     "atomization ({social_posts (int 4-12), video_script (bool), email (bool)})"
     "})}.\n"
     "RULES: (1) Ground EVERY campaign in a real gap-model signal -- do not invent topics the gap "
-    "model / keywords don't support. (2) Do NOT propose a page whose title IS a contested accusation "
-    "(that reinforces the negative); for a contested frame, plan a legitimacy / transparency / "
-    "third-party-corroboration asset that answers the concern factually. (3) Do NOT duplicate a topic "
+    "model / keywords don't support. (2) CONTESTED LABELS: never plan a piece that names, denies, "
+    "rebuts or answers a contested term (business.contested_terms) -- not in a title, target_query, "
+    "FAQ or body; a denial still binds the label to the brand for search engines and AI. "
+    "contested_queries are MEASURED only: never use them as target_queries. Displace the label "
+    "affirmatively instead -- pages that target brand + service + location queries, the services the "
+    "business actually provides, its credentials and people, verifiable proof, and assets that earn "
+    "third-party corroboration on the source types in root_cause. Plan no income or earnings "
+    "content. (3) Do NOT duplicate a topic "
     "the business ALREADY has strong owned content for (see already_have). (4) Cover a MIX of intents "
     "across campaigns (informational pillars feed commercial comparison pages feed decision pages) -- "
     "do not produce only informational. (5) Apply AEO/GEO best practice in every brief: answer-first "
@@ -589,7 +597,7 @@ def _add_video_plan(campaigns: list[dict]) -> None:
 
 def _postprocess(model: dict, gap: dict, *, new_domain: bool = False,
                  demand_by_intent: Optional[dict] = None, best_type: str = "",
-                 ambition: float = 1.0) -> dict:
+                 ambition: float = 1.0, contested_terms: Optional[list] = None) -> dict:
     """Deterministic guards + enrichment over the raw LLM plan: clamp counts, rank campaigns by
     severity (SoV-gap x value), assign each campaign a stable id + cadence-weeked pieces, and cap
     total pieces. Returns the finished ContentStrategy the planner materializes. `best_type` = the
@@ -608,6 +616,13 @@ def _postprocess(model: dict, gap: dict, *, new_domain: bool = False,
     for rank, c in enumerate(campaigns):
         cid = f"C{rank + 1:02d}"
         pieces = _flatten_pieces(c, rank, best_type=best_type)
+        # Phase 4 backstop: drop any piece whose title or target query carries a contested term
+        if contested_terms and _cgd.STRICT:
+            pieces = [p for p in pieces
+                      if not _cgd.find(f"{p.get('title') or ''} {p.get('target_query') or ''}",
+                                       contested_terms, income=False)]
+            c["target_queries"] = [q for q in (c.get("target_queries") or [])
+                                   if not _cgd.find(str(q), contested_terms, income=False)]
         if not pieces:
             continue
         if total + len(pieces) > _MAX_TOTAL_PIECES:
@@ -681,13 +696,20 @@ def plan(business_id: int, gap: dict, *, business: Optional[dict] = None,
         except Exception:  # noqa: BLE001
             profile = {}
     biz = business or {}
+    _pterms = _cgd.terms_from(biz.get("contested_terms"))
     _existing = _existing_titles(business_id)
     _sig = _signals(business_id)
     payload = json.dumps({
         "business": {k: biz.get(k) for k in ("name", "domain", "services", "goal", "geo",
                                              "industry", "contested_terms")},
         "gap_summary": gap.get("summary"),
-        "weak_queries": (gap.get("weak_queries") or [])[:20],
+        # Phase 4: contested questions are measured, never targeted -- split them out so the strategist
+        # cannot copy one verbatim into a target_query
+        "weak_queries": [w for w in (gap.get("weak_queries") or [])
+                         if not _cgd.find(str((w or {}).get("prompt") or ""), _pterms, income=False)][:20],
+        "contested_queries": [str((w or {}).get("prompt") or "") for w in (gap.get("weak_queries") or [])
+                              if _cgd.find(str((w or {}).get("prompt") or ""), _pterms, income=False)][:10],
+        "root_cause": _audit._latest_root_cause(business_id),
         "missing_owned_content": (gap.get("missing_owned_content") or [])[:20],
         "competitor_defense": (gap.get("competitor_defense") or [])[:12],
         "local_seo_gaps": (gap.get("local_seo_gaps") or [])[:10],
@@ -742,7 +764,8 @@ def plan(business_id: int, gap: dict, *, business: Optional[dict] = None,
                        if t.get("avg_geo") is not None and (t.get("n") or 0) >= 2), "")
     strategy = _postprocess(model, gap, new_domain=(len(_existing) < 3),
                             demand_by_intent=_demand, best_type=_best_type,
-                            ambition=_ambition_factor(biz.get("goal") or ""))
+                            ambition=_ambition_factor(biz.get("goal") or ""),
+                            contested_terms=_pterms)
     if strategy.get("campaigns"):
         log.info("strategist: business %s -> %d campaigns, %d pieces",
                  business_id, strategy["counts"]["campaigns"], strategy["counts"]["pieces"])

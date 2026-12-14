@@ -254,11 +254,15 @@ def _draft_pending(business_id: int, limit: int = 20) -> int:
             (business_id, limit)).fetchall()
     drafted = 0
     _reg_fin = _reg_financial(business_id)   # once per run, not per review
+    with db() as conn:   # Phase 4: replies never repeat the business's contested label
+        _b = conn.execute("SELECT contested_terms FROM businesses WHERE id=%s", (business_id,)).fetchone()
+    _contested = (_b or {}).get("contested_terms") or ""
     for r in rows:
         payload = {"rating": r.get("rating"), "sentiment": r.get("sentiment"),
                    "review_title": _fence(r.get("title")), "review_text": _fence(r.get("body"))}
         draft = cg.draft_reply(REVIEW_SYSTEM, payload, max_tokens=300,
-                               fallback="[DRAFT unavailable -- write a brief thank-you reply]")
+                               fallback="[DRAFT unavailable -- write a brief thank-you reply]",
+                               contested=_contested)
         comp = cg._compliance(draft or "", is_reply=True, regulated_financial=_reg_fin)
         auto = _auto_reply_ok(settings, r.get("rating"), r.get("sentiment"), r.get("body"), draft, comp)
         init_status = "auto_posted_pending" if auto else "pending_review"

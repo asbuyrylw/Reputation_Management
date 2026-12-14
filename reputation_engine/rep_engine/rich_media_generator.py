@@ -48,11 +48,13 @@ try:
     from . import agent_tools as _tools
     from . import notebooklm_client as _nlm
     from . import business_profile as _bp
+    from . import contested_guard as _cgd
     from .db import db
 except ImportError:  # pragma: no cover -- loose-script fallback
     import agent_tools as _tools  # type: ignore
     import notebooklm_client as _nlm  # type: ignore
     import business_profile as _bp  # type: ignore
+    import contested_guard as _cgd  # type: ignore
     from db import db  # type: ignore
 
 log = logging.getLogger("rich_media_generator")
@@ -446,8 +448,9 @@ _LLM_PROMPTS = {
     "deep_article": (
         "Write a long-form thought-leadership article (1 500-2 500 words) in markdown with "
         "a clear H1, H2 subheadings, and a concrete conclusion. The article should help "
-        "{name} establish authority by addressing the contested narrative head-on with accurate "
-        "facts, expert tone, and verifiable claims. Do NOT fabricate statistics or quotes — "
+        "{name} establish authority by explaining affirmatively and specifically what {name} is and "
+        "does -- its services, credentials, people and verifiable proof -- in an expert tone with "
+        "verifiable claims (never naming, denying or rebutting any negative label). Do NOT fabricate statistics or quotes — "
         "write around facts you lack (omit or general wording). Do not include unverifiable "
         "'#1'/'best' claims stated as fact."
     ),
@@ -531,6 +534,7 @@ def _fallback_llm(
         # for a regulated-finance tenant. Reuses the profile loaded above (no extra query).
         + _bp.license_policy_for(_profile)
         + _tools.NO_NEGATIVE_DISAMBIGUATION_POLICY
+        + _cgd.policy_clause(_cgd.terms_from(biz.get("contested_terms")))
     )
     prompt_text = template.format(name=biz.get("name", "the business"))
     # Add source context. The client's own material (Business Profile, Requested Focus, BRAND RULES,
@@ -614,8 +618,15 @@ def _persist(
                 _services = (_r.get("services") or "") if _r else ""
             except Exception:  # noqa: BLE001 -- column may be absent; neutralize is a no-op on clean text
                 _contested = ""
+            # Phase 4: WHOLE body + title, not just headings/lead (strip-only: no paid rewrite here)
+            _rterms = _cgd.terms_from(_contested)
+            body = _cgd.strip(body, _rterms)[0] if _cgd.STRICT else body
+            if transcript and _cgd.STRICT:
+                transcript = _cgd.strip(transcript, _rterms)[0]
             body = _cg.neutralize_contested(body, _contested)
             title = _cg._neutralize_contested_title(title, _contested)
+            if _cgd.STRICT and _cgd.find(title, _rterms, income=False):
+                title = _cgd.strip(title, _rterms, income=False)[0] or business_name or title
             # Title uniqueness (same as text drafts): a deep_article/research_brief title that collides
             # with an existing one gets the next ' (v2)'/'(v3)' so the media list never shows dupes.
             title = _cg._dedupe_title(business_id, title, table="rich_media_drafts")
@@ -1003,6 +1014,11 @@ def update_draft(business_id: int, draft_id: int, *, body: Optional[str] = None,
             new_body = _cg._scrub_license_phrasing(_cg._strip_placeholders(new_body), _profile)
             # Same crowd-out pass as generation (headings + lead) so an edit can't reintroduce
             # contested framing into the extractable locations.
+            _eterms = _cgd.terms_from((b.get("contested_terms") if b else "") or "")
+            if _cgd.STRICT:   # Phase 4: an edit can't put the label back anywhere in the body
+                new_body = _cgd.strip(new_body, _eterms)[0]
+                if new_transcript:
+                    new_transcript = _cgd.strip(new_transcript, _eterms)[0]
             new_body = _cg.neutralize_contested(new_body, (b.get("contested_terms") if b else "") or "")
         except Exception as e:  # noqa: BLE001 -- cleanup must never block the edit
             log.debug("rich_media: edit cleanup skipped: %s", e)

@@ -36,10 +36,12 @@ import os
 try:
     from . import agent_tools as tools
     from . import business_profile as _bp
+    from . import contested_guard as _cgd
     from .db import db
 except ImportError:  # pragma: no cover -- loose-script fallback
     import agent_tools as tools  # type: ignore
     import business_profile as _bp  # type: ignore
+    import contested_guard as _cgd  # type: ignore
     from db import db  # type: ignore
 
 log = logging.getLogger("production_brief")
@@ -358,8 +360,12 @@ def plan(business_id: int, *, max_per_channel: int | None = None) -> dict:
         _lic = _bp.license_policy_for(_bp.derive(biz))
     except Exception:  # noqa: BLE001
         _lic = ""
-    briefs = _generate("video", _video_system(_lic), user, business_id, max_per_channel)
-    briefs += _generate("social", _social_system(_lic), user, business_id, max_per_channel)
+    # Phase 4: the contested label never appears in a brief (script, hook, caption, title, target query)
+    _terms = _cgd.terms_from(biz.get("contested_terms") if isinstance(biz, dict) else "")
+    _pol = _cgd.policy_clause(_terms)
+    briefs = _generate("video", _video_system(_lic) + _pol, user, business_id, max_per_channel)
+    briefs += _generate("social", _social_system(_lic) + _pol, user, business_id, max_per_channel)
+    briefs = [_cgd.clean_obj(b, _terms)[0] for b in briefs]
     if briefs:
         _persist(business_id, briefs)
     return {"business_id": business_id, "n": len(briefs), "briefs": briefs,

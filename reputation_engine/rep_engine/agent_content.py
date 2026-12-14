@@ -37,12 +37,14 @@ try:
     from . import content_generator as _cg
     from . import rich_media_generator as _rmg
     from . import business_profile as _bp
+    from . import contested_guard as _cgd
     from .db import db
 except ImportError:  # pragma: no cover -- loose-script fallback
     import agent_tools as tools  # type: ignore
     import content_generator as _cg  # type: ignore
     import rich_media_generator as _rmg  # type: ignore
     import business_profile as _bp  # type: ignore
+    import contested_guard as _cgd  # type: ignore
     from db import db  # type: ignore
 
 log = logging.getLogger("agent_content")
@@ -145,7 +147,9 @@ def _brief(business_id: int, biz: dict) -> dict:
 # ----------------------------------------------------------------------------
 def _node_plan(state: RemState) -> dict:
     try:
-        res = tools.llm_json(PLAN_SYSTEM, json.dumps(state.get("brief", {}), default=str),
+        _pterms = _cgd.terms_from((state.get("business") or {}).get("contested_terms"))
+        res = tools.llm_json(PLAN_SYSTEM + _cgd.policy_clause(_pterms),
+                             json.dumps(state.get("brief", {}), default=str),
                              business_id=state["business_id"], tier="mid", operation="remediation_plan")
     except tools.BudgetExceededError:
         return {"plan": []}
@@ -215,7 +219,7 @@ def _node_draft(state: RemState) -> dict:
         # → content_drafts as pending_review.
         try:
             body = tools.llm_text(
-                _draft_system(_lic, _reg_fin),
+                _draft_system(_lic, _reg_fin) + _cgd.policy_clause(_cgd.terms_from(biz.get("contested_terms"))),
                 json.dumps({"business": biz.get("name"), "goal": biz.get("goal"),
                             "channel": channel, "platform": a.get("platform"),
                             "title": a.get("title"), "topic": a.get("topic"),
@@ -224,6 +228,12 @@ def _node_draft(state: RemState) -> dict:
                 operation="remediation_draft")
         except tools.BudgetExceededError:
             break
+        # Phase 4: never store the contested label (or an income claim) in an owned asset
+        _dterms = _cgd.terms_from(biz.get("contested_terms"))
+        if body and _cgd.STRICT:
+            body = _cgd.strip(body, _dterms)[0]
+            if _cgd.find(a.get("title") or "", _dterms, income=False):
+                a = {**a, "title": _cgd.strip(a.get("title") or "", _dterms, income=False)[0] or biz.get("name")}
         if not body:
             continue
         comp = _cg._compliance(body, system=_comp_system, regulated_financial=_reg_fin)   # VERIFIED gate

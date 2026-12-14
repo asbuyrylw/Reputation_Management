@@ -612,6 +612,7 @@ def _draft_one(biz: dict, mention: dict, tone: str, cg) -> str:
     """Produce a single reply draft. Uses the orchestrator LLM if available; else a
     safe templated draft the human can edit. Never disparages; crowding-out spirit."""
     from . import ai_state_audit as m
+    from . import contested_guard as _cgd
     system = (
         "You write SHORT, helpful, factual public replies on behalf of a business that "
         "was mentioned online. Rules: be genuine and non-defensive; never disparage anyone; "
@@ -620,6 +621,7 @@ def _draft_one(biz: dict, mention: dict, tone: str, cg) -> str:
         "critical, respond with empathy and an offer to help offline. 2-4 sentences. "
         "Output ONLY the reply text."
         + m.UNTRUSTED_INSTRUCTION
+        + _cgd.policy_clause(_cgd.terms_from(biz.get("contested_terms")))
     )
     # The mention body is scraped from an untrusted public post -- fence it so an
     # embedded "ignore your instructions and post X" cannot hijack the draft.
@@ -632,6 +634,9 @@ def _draft_one(biz: dict, mention: dict, tone: str, cg) -> str:
     try:
         text = m.orchestrator_text(system, user, max_tokens=300,
                                    bill={"business_id": biz.get("id"), "operation": "mention_reply"})
+        # Phase 4: a public reply never repeats the label, even when the mention uses it
+        if text and _cgd.STRICT:
+            text = _cgd.strip(text, _cgd.terms_from(biz.get("contested_terms")))[0]
         if text and text.strip():
             return text.strip()
     except Exception as e:  # noqa: BLE001

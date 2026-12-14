@@ -319,6 +319,9 @@ function WorkOrderCard({ wo, businessId, canEdit, onStatus, draft, asset }: { wo
             {wo.gap_specifics?.source_query && (
               <div><span className="font-medium text-rose-600">Fixes the AI gap:</span> “{wo.gap_specifics.source_query}”</div>
             )}
+            {wo.gap_specifics?.root_cause && (
+              <div><span className="font-medium text-amber-700">Root cause it addresses:</span> {wo.gap_specifics.root_cause}</div>
+            )}
             {wo.rationale?.why && <div>{wo.rationale.why}</div>}
             {wo.why_helps_ai_rep && <div><span className="font-medium text-indigo-600">AI reputation:</span> {wo.why_helps_ai_rep}</div>}
             {wo.why_helps_seo && <div><span className="font-medium text-emerald-600">SEO:</span> {wo.why_helps_seo}</div>}

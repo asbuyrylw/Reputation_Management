@@ -24,10 +24,24 @@ try:
     from . import agent_tools as _at
     from . import content_generator as _cg
     from . import business_profile as _bp
+    from . import contested_guard as _cgd
+    from .db import db
 except ImportError:  # pragma: no cover -- loose-script fallback
     import agent_tools as _at  # type: ignore
     import content_generator as _cg  # type: ignore
     import business_profile as _bp  # type: ignore
+    import contested_guard as _cgd  # type: ignore
+    from db import db  # type: ignore
+
+
+def _contested_terms(business_id: int) -> list:
+    """Phase 4: the business's contested terms (never echoed in owned content). Fail-safe -> []."""
+    try:
+        with db() as conn:
+            r = conn.execute("SELECT contested_terms FROM businesses WHERE id=%s", (business_id,)).fetchone()
+        return _cgd.terms_from((r or {}).get("contested_terms"))
+    except Exception:  # noqa: BLE001
+        return []
 
 log = logging.getLogger("content_assist")
 
@@ -90,7 +104,7 @@ EDIT_SYSTEM = _edit_system()   # finance-free GENERIC alias; per-tenant built at
 _MAX_TOKENS = 8000
 
 
-def _scrub_policy(out: str, profile: Optional[dict] = None) -> str:
+def _scrub_policy(out: str, profile: Optional[dict] = None, terms: Optional[list] = None) -> str:
     """Run the generator's deterministic policy scrubs on assisted output. The license-number scrub is
     gated on the tenant's profile (a generic tenant may keep license numbers; a regulated-finance tenant
     has them scrubbed) -- profile None means run it (fail-safe). We intentionally do NOT strip
@@ -98,6 +112,8 @@ def _scrub_policy(out: str, profile: Optional[dict] = None) -> str:
     pre-publish checklist the reviewer needs to see (approval already blocks on them)."""
     out = _cg._scrub_license_phrasing(out or "", profile)
     out = _cg._scrub_negative_disambiguation(out)
+    if terms and _cgd.STRICT:   # Phase 4: an assisted rewrite can't re-introduce the contested label
+        out = _cgd.strip(out, terms)[0]
     return out.strip()
 
 
@@ -108,13 +124,14 @@ def humanize(business_id: int, body: str) -> dict:
     if not body:
         return {"ok": False, "error": "This draft has no body to rewrite."}
     profile = _tenant_profile(business_id)
+    terms = _contested_terms(business_id)
     try:
-        out = _at.llm_text(_humanize_system(_bp.license_policy_for(profile)), body,
+        out = _at.llm_text(_humanize_system(_bp.license_policy_for(profile)) + _cgd.policy_clause(terms), body,
                            business_id=business_id, tier="mid",
                            max_tokens=_MAX_TOKENS, operation="humanize")
     except _at.BudgetExceededError:
         return {"ok": False, "error": "Over the monthly budget — raise the cap to use AI assist."}
-    out = _scrub_policy(out, profile)
+    out = _scrub_policy(out, profile, terms)
     if not out:
         return {"ok": False, "error": "The rewrite is unavailable right now — try again."}
     return {"ok": True, "rewritten_text": out}
@@ -132,13 +149,14 @@ def ai_edit(business_id: int, body: str, instruction: str) -> dict:
     # The instruction comes from the authenticated editor (trusted); the body is our own content.
     user = f"INSTRUCTION:\n{instruction}\n\n---\nARTICLE:\n{body}"
     profile = _tenant_profile(business_id)
+    terms = _contested_terms(business_id)
     try:
-        out = _at.llm_text(_edit_system(_bp.license_policy_for(profile)), user,
+        out = _at.llm_text(_edit_system(_bp.license_policy_for(profile)) + _cgd.policy_clause(terms), user,
                            business_id=business_id, tier="full",
                            max_tokens=_MAX_TOKENS, operation="ai_edit")
     except _at.BudgetExceededError:
         return {"ok": False, "error": "Over the monthly budget — raise the cap to use AI assist."}
-    out = _scrub_policy(out, profile)
+    out = _scrub_policy(out, profile, terms)
     if not out:
         return {"ok": False, "error": "The edit is unavailable right now — try again."}
     return {"ok": True, "rewritten_text": out}
