@@ -144,6 +144,16 @@ def _run_backfill_coverage(business_id: int, args: dict) -> dict:
         business_id, limit=int(lim) if lim else None)
 
 
+def _run_root_cause(business_id: int, args: dict) -> dict:
+    """Phase 4: the root-cause investigation (which third-party sources feed the adverse label into AI
+    answers, and why they rank) as a standalone, MANUALLY triggered job, so the gap model + plan can
+    target it. Before this it ran only inside the cycle behind AGENT_ROOTCAUSE_IN_CYCLE (off), so
+    production never had one. Paid (cheap rank + up to ROOTCAUSE_MAX_SOURCES mid analyses + one full
+    synthesis); never auto-scheduled."""
+    rc = _imp("agent_rootcause").investigate(business_id) or {}
+    return {"n": len(rc.get("primary_sources") or [])}
+
+
 def _run_gap_model(business_id: int, args: dict) -> None:
     _imp("ai_state_audit").build_gap_model(business_id)
 
@@ -491,6 +501,7 @@ JOB_DISPATCH = {
     "backfill_coverage": _run_backfill_coverage,             # coverage advisory onto existing drafts
     "audit_socials": _run_audit_socials,
     "gap_model": _run_gap_model,
+    "root_cause": _run_root_cause,
     "plan": _run_plan,
     "sync_plan": _run_sync_plan,
     "generate_drafts": _run_generate_drafts,
@@ -577,7 +588,7 @@ _JOB_RATE_LIMITS = {
     "audit": (4, 3600), "fast_audit": (6, 3600), "cycle": (3, 3600), "benchmark": (6, 3600), "report": (6, 3600),
     "generate_content_batches": (4, 3600), "measure_content_impact": (12, 3600),
     "discovery": (8, 3600), "enrich_outreach": (6, 3600), "social_verify": (6, 3600),
-    "gap_model": (10, 3600), "plan": (12, 3600), "production_briefs": (10, 3600),
+    "gap_model": (10, 3600), "plan": (12, 3600), "production_briefs": (10, 3600), "root_cause": (4, 3600),
     "generate_drafts": (20, 3600), "citation_analyze": (10, 3600), "mentions_scan": (12, 3600),
     "local_rank": (12, 3600), "suggest_prompts": (12, 3600), "suggest_keywords": (12, 3600),
     "keyword_research": (8, 3600), "ingest_gbp_reviews": (6, 3600),

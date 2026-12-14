@@ -182,3 +182,24 @@ def test_truncated_reply_is_logged_and_gap_cap_is_raised(monkeypatch, caplog):
         a._anthropic_complete("s", "u", tier="mid", max_tokens=10)
     assert "hit max_tokens" in caplog.text
     assert a.GAP_MODEL_MAX_TOKENS >= 20000
+
+
+# ---------------------------------------------------------------- production 2026-12-14 follow-ups
+def test_premature_closing_brace_is_repaired():
+    from rep_engine import ai_state_audit as a
+    bad = '{"summary":"s","coverage":{"x":{"addressed":true}}},"audience_priorities":[{"a":1}]}'
+    d = a._parse_json_lenient(bad)
+    assert d["summary"] == "s" and d["audience_priorities"] == [{"a": 1}] and "coverage" in d
+
+
+def test_other_json_damage_is_not_guessed_at():
+    from rep_engine import ai_state_audit as a
+    assert a._parse_json_lenient('{"a": 1, "b": }') == {}
+    assert a._repair_premature_close('{"a":1}} trailing prose') is None
+
+
+def test_root_cause_job_exists_and_chains_into_the_replan():
+    from rep_engine.api import jobs, job_deps
+    assert "root_cause" in jobs.JOB_DISPATCH
+    assert job_deps.TRIGGER_DOWNSTREAM["root_cause"] == ["gap_model"]
+    assert "root_cause" not in job_deps.SETUP_PIPELINE        # paid: manual only, never auto-run

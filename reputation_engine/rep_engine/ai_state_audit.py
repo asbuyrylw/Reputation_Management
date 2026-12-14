@@ -1196,6 +1196,26 @@ def orchestrator_json(system: str, user: str, tier: str = "full", max_tokens: in
     return _parse_json_lenient(text)
 
 
+def _repair_premature_close(text: str, max_fixes: int = 5):
+    """Repair the one structural slip long nested model JSON actually makes: closing the top-level
+    object too early ('...}}},"next_key":...'), which json reports as 'Extra data'. Production
+    2026-12-14: a complete 41k-char gap model was thrown away for ONE stray '}' after 'coverage'.
+    Drop that brace when the remainder continues with ',"key":' and retry, at most `max_fixes`
+    times. Returns the parsed object, or None when the text has a different problem."""
+    t = text
+    for _ in range(max_fixes):
+        try:
+            return json.loads(t)
+        except json.JSONDecodeError as e:
+            if not e.msg.startswith("Extra data"):
+                return None
+            head = t[:e.pos].rstrip()
+            if not head.endswith("}") or not re.match(r'\s*,\s*"[^"]+"\s*:', t[e.pos:]):
+                return None
+            t = head[:-1] + t[e.pos:]
+    return None
+
+
 def _parse_json_lenient(text: str) -> dict:
     """Best-effort JSON extraction. With structured-output modes the response is
     already clean JSON; this remains as a safety net for stray prose/fences."""
@@ -1209,8 +1229,13 @@ def _parse_json_lenient(text: str) -> dict:
             return {}
         try:
             return json.loads(m.group(0))
-        except json.JSONDecodeError:
-            log.warning("orchestrator JSON unparseable after extraction")
+        except json.JSONDecodeError as e:
+            fixed = _repair_premature_close(m.group(0))
+            if isinstance(fixed, dict):
+                log.warning("orchestrator JSON repaired (premature closing brace removed)")
+                return fixed
+            log.warning("orchestrator JSON unparseable after extraction: %s at char %s of %s",
+                        e.msg, e.pos, len(m.group(0)))
             return {}
 
 
