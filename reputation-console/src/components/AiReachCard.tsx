@@ -39,14 +39,14 @@ export function AiReachCard({ businessId }: { businessId: number | null }) {
         <div className="space-y-3 text-sm">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <Stat label="AI search crawlers" value={blockedNow.length ? `${blockedNow.length} blocked` : "All allowed"} bad={blockedNow.length > 0} />
-            <Stat label="Published pages live" value={`${s.pages_live} of ${s.pages_total}`} bad={s.pages_live < s.pages_total} />
+            <Stat label="Published pages live" value={s.inconclusive ? "Unknown — checker blocked" : `${s.pages_live} of ${s.pages_total}`} bad={!s.inconclusive && s.pages_live < s.pages_total} />
             <Stat label="In Google's index" value={`${s.pages_google_indexed} of ${s.pages_total}`} bad={s.pages_total > 0 && s.pages_google_indexed < s.pages_live} />
           </div>
           {problems.length > 0 && (
             <ul className="space-y-1.5">
               {problems.map((p, i) => (
                 <li key={i} className="rounded-lg border border-line p-2">
-                  <div className={p.severity === "high" ? "font-medium text-rose-700" : "font-medium text-amber-700"}>{p.problem}</div>
+                  <div className={p.severity === "high" ? "font-medium text-rose-700" : p.severity === "info" ? "font-medium text-ink-2" : "font-medium text-amber-700"}>{p.problem}</div>
                   {p.url && <div className="truncate font-mono text-xs text-ink-4">{p.url}</div>}
                   <div className="text-ink-3">{p.fix}</div>
                 </li>
