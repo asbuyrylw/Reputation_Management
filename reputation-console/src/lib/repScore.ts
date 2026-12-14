@@ -51,6 +51,8 @@ export interface DashboardScore {
   setupChanges: string[]; // engines/models/grader/question set that changed since the last audit
   branded: SubScoreLite | null; // searches that name the business
   unbranded: SubScoreLite | null; // searches that don't
+  asOf: string | null; // date of the audit the score comes from
+  engines: string[]; // engines that audit covered
 }
 
 export interface SubScoreLite {
@@ -61,6 +63,8 @@ export interface SubScoreLite {
 
 type SeriesLike = {
   goal_alignment: number | null;
+  date?: string;
+  engines?: string[];
   score_ci?: number | null;
   change?: ScoreChangeLite | null;
   setup_changes?: string[];
@@ -96,5 +100,7 @@ export function dashboardScore(series: SeriesLike[] | null | undefined): Dashboa
     setupChanges: s[lastIdx]?.setup_changes ?? [],
     branded: s[lastIdx]?.branded ?? null,
     unbranded: s[lastIdx]?.unbranded ?? null,
+    asOf: s[lastIdx]?.date || null,
+    engines: s[lastIdx]?.engines ?? [],
   };
 }

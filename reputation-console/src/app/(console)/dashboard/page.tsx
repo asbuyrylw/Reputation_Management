@@ -152,7 +152,7 @@ export default function DashboardPage() {
 
   const s = data.series;
   const latest: SeriesPoint | undefined = s[s.length - 1];
-  const { score, deltaVsLast, ci: scoreCi, change: scoreChange, setupChanges, branded, unbranded } = dashboardScore(s);
+  const { score, deltaVsLast, ci: scoreCi, change: scoreChange, setupChanges, branded, unbranded, asOf, engines: scoreEngines } = dashboardScore(s);
   const ct = changeText(scoreChange);
   const goalScore = repScore((timeline as Json | undefined)?.dominance_target as number);
   const goalText = (businesses.find((b) => b.id === businessId)?.goal || "").trim();
@@ -303,6 +303,8 @@ export default function DashboardPage() {
             setupChanges={setupChanges}
             branded={branded}
             unbranded={unbranded}
+            asOf={asOf}
+            engines={scoreEngines}
             goalScore={goalScore}
             aiDate={aiDate}
             aiMonths={aiMonths}

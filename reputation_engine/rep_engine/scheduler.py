@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 
 try:
     from .db import db
@@ -132,9 +133,60 @@ def tick(quiet: bool = True) -> int:
                 enq += 1
         except Exception as e:  # noqa: BLE001 -- one bad schedule must not stop the rest
             log.warning("schedule enqueue failed (%s/%s): %s", d["business_id"], d["job_type"], e)
+    enq += catch_up_missed_audits(quiet=quiet)
     if enq and not quiet:
         log.info("scheduler tick enqueued %d job(s)", enq)
     return enq
+
+
+def _truthy(name: str, default: str = "0") -> bool:
+    return os.getenv(name, default).strip().lower() not in ("0", "", "false", "no", "off")
+
+
+def catch_up_missed_audits(quiet: bool = True) -> int:
+    """Phase 2.7: queue a full audit (the 'cycle' job) for every business whose scheduled audit was
+    MISSED -- a failed run, downtime, or a fast-only signup that has never had a full audit (whose
+    first cycle would otherwise wait a whole interval). A business qualifies when it has an enabled
+    cycle schedule, no completed full audit within that interval (+10%), no audit/cycle job queued
+    or running, and no full audit STARTED in the last AUDIT_CATCHUP_RETRY_HOURS (so a failing audit
+    is retried at that pace, not in a loop). Costs a full audit each -> off unless
+    AUDIT_CATCHUP_ENABLED=1."""
+    if not _truthy("AUDIT_CATCHUP_ENABLED"):
+        return 0
+    try:
+        retry_h = max(1, int(os.getenv("AUDIT_CATCHUP_RETRY_HOURS", "6")))
+    except ValueError:
+        retry_h = 6
+    from .api import jobs
+    with db() as conn:
+        due = conn.execute(
+            "SELECT s.business_id, s.interval_hours FROM schedules s "
+            "WHERE s.enabled AND s.job_type='cycle' "
+            "AND NOT EXISTS (SELECT 1 FROM audit_runs r WHERE r.business_id=s.business_id "
+            "  AND r.kind='ai_audit' AND COALESCE(r.mode,'full')<>'fast' AND r.status='complete' "
+            "  AND r.finished_at > now() - make_interval(hours => (s.interval_hours * 1.1)::int)) "
+            "AND NOT EXISTS (SELECT 1 FROM audit_runs r WHERE r.business_id=s.business_id "
+            "  AND COALESCE(r.mode,'full')<>'fast' AND r.started_at > now() - make_interval(hours => %s)) "
+            "AND NOT EXISTS (SELECT 1 FROM api_jobs j WHERE j.business_id=s.business_id "
+            "  AND j.job_type IN ('cycle','audit') AND j.status IN ('queued','running'))",
+            (retry_h,)).fetchall()
+    n = 0
+    for d in due:
+        try:
+            jid, _active = jobs.enqueue(d["business_id"], "cycle")
+        except Exception as e:  # noqa: BLE001 -- one business must not stop the rest
+            log.warning("missed-audit catch-up failed for business %s: %s", d["business_id"], e)
+            continue
+        if jid:
+            n += 1
+            with db() as conn:   # the catch-up IS this interval's audit: restart the clock from now
+                conn.execute("UPDATE schedules SET last_run_at=now(), "
+                             "next_run_at = now() + make_interval(hours => interval_hours) "
+                             "WHERE business_id=%s AND job_type='cycle'", (d["business_id"],))
+                conn.commit()
+            if not quiet:
+                log.info("catch-up: queued the missed full audit for business %s", d["business_id"])
+    return n
 
 
 def main() -> None:
