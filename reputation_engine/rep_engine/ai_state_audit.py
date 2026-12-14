@@ -132,7 +132,11 @@ GAP_MODEL_DEADLINE = int(os.getenv("GAP_MODEL_DEADLINE", "900"))
 # end-to-end, which overran the previous 240s read timeout by a hair -> the whole gap model failed
 # with 'Read timed out' and the content pipeline cascade-failed. 480 gives a comfortable margin
 # above the observed generation time; GAP_MODEL_DEADLINE (above) still caps the total across retries.
-GAP_MODEL_TIMEOUT = int(os.getenv("GAP_MODEL_TIMEOUT", "480"))
+GAP_MODEL_TIMEOUT = int(os.getenv("GAP_MODEL_TIMEOUT", "720"))
+# Output cap for the gap synthesis + critic. Phase 4 added a root_cause to every item and two coverage
+# dimensions; at 12000 the JSON was cut off mid-object in production (2026-12-14) and the job failed.
+# Billing is per token actually produced, so a higher ceiling costs nothing unless it is used.
+GAP_MODEL_MAX_TOKENS = int(os.getenv("GAP_MODEL_MAX_TOKENS", "20000"))
 
 # Cap + length-bound the per-answer EVIDENCE fed into gap synthesis. A full battery can be
 # ~300 answers x ~2.7k chars = ~350k INPUT tokens, which overruns the synthesis model's context
@@ -1240,6 +1244,11 @@ def _anthropic_complete(system: str, user: str, tier: str = "full", max_tokens: 
         log.warning("orchestrator(anthropic) failed: %s", res.error)
         return ""
     d = res.data or {}
+    if d.get("stop_reason") == "max_tokens":
+        # the reply was CUT OFF -- a JSON caller will fail to parse it; say why instead of a bare
+        # "unparseable" (production 2026-12-14 gap model)
+        log.warning("orchestrator(anthropic): output hit max_tokens=%s (model %s) -- reply truncated",
+                    max_tokens, model)
     return "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
 
 
@@ -1888,7 +1897,7 @@ _GAP_SYSTEM_BASE = (
     "ROOT CAUSE: when 'root_cause' is provided (the third-party sources that feed the adverse label "
     "into AI answers and why they rank), every missing_owned_content, thin_corroboration, "
     "local_seo_gaps, competitor_defense and site_technical_gaps item carries a 'root_cause' string "
-    "naming the specific finding it fixes (e.g. 'the most-cited source is a forum thread; no "
+    "(20 words or fewer) naming the specific finding it fixes (e.g. 'the most-cited source is a forum thread; no "
     "independent profile corroborates the licensed services'), and thin_corroboration includes an "
     "item for each influential source TYPE there. Items not tied to a root cause say 'general'. "
     "All actions must be honest reputation-building, not manipulation. JSON only."
@@ -1997,7 +2006,7 @@ def _gap_critic_refine(draft: dict, first_party_signals: dict,
             _crit_sys = GAP_CRITIC_SYSTEM
         crit = orchestrator_json(
             _crit_sys, crit_user,
-            tier=GAP_MODEL_TIER, max_tokens=12000, timeout=GAP_MODEL_TIMEOUT, deadline=GAP_MODEL_DEADLINE)
+            tier=GAP_MODEL_TIER, max_tokens=GAP_MODEL_MAX_TOKENS, timeout=GAP_MODEL_TIMEOUT, deadline=GAP_MODEL_DEADLINE)
         # Ledger the critic pass spend too (rec 10b) -- best-effort, never breaks the refine.
         if business_id is not None:
             try:
@@ -2495,7 +2504,7 @@ def build_gap_model(business_id: int) -> dict:
     # Everything the LLM passes need (run, payload, _gap_sys, the gap dicts) is a plain local that
     # outlives the `with` block; the INSERT reopens a short-lived connection.
     model = orchestrator_json(_gap_sys, payload, tier=GAP_MODEL_TIER,
-                              max_tokens=12000, timeout=GAP_MODEL_TIMEOUT, deadline=GAP_MODEL_DEADLINE)
+                              max_tokens=GAP_MODEL_MAX_TOKENS, timeout=GAP_MODEL_TIMEOUT, deadline=GAP_MODEL_DEADLINE)
     # Ledger the synthesis spend (rec 10b) so the gap model's cost is visible in COGS and counts
     # against the monthly cap, like audit answers do. Recorded even on a failed/empty synthesis:
     # we still paid for the input tokens, and honest budgeting must not omit that. Estimated
