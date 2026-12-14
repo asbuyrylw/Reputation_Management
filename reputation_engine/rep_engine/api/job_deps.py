@@ -78,6 +78,8 @@ TRIGGER_DOWNSTREAM: dict[str, list[str]] = {
     # (cheap: no AI-answer battery). This is the "audit socials and update gaps+plan" path.
     "audit_socials": ["gap_model"],
     "gap_model": ["plan", "keyword_research"],
+    # Phase 4: a fresh root cause re-grounds the gap model (and through it the plan) on it
+    "root_cause": ["gap_model"],
     "plan": ["sync_plan"],
     "sync_plan": ["production_briefs"],
 }
