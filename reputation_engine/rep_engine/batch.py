@@ -125,13 +125,8 @@ def build_score_requests(b: dict, answers: list[dict]) -> list[dict]:
     model, _ = a._model_for(a.SCORE_JUDGE_TIER)   # Batch API is Anthropic-only
     reqs = []
     for ans in answers:
-        user = json.dumps({
-            "business": b["name"], "goal": b.get("goal"),
-            "contested_terms": a._split(b.get("contested_terms")),
-            "prompt": ans.get("prompt", ""),
-            "answer": a._fence_untrusted(ans.get("answer_text", "")),
-            "cited_sources": a._fence_untrusted(json.dumps(ans.get("cited_sources", []), default=str)),
-        })
+        user = a.score_user_payload(b, ans.get("prompt", ""), ans.get("answer_text", ""),
+                                    ans.get("cited_sources", []))
         reqs.append({
             "custom_id": f"ans-{ans['id']}",
             "params": {

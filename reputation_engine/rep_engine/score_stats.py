@@ -92,7 +92,8 @@ def prompt_set_hash(prompts: Iterable[str]) -> str:
 
 
 _FP_LABELS = {"engines": "engines", "models": "answer models", "judge": "grader model",
-              "prompt_set": "question set", "samples": "samples per question"}
+              "judge_prompt": "grading rules", "prompt_set": "question set",
+              "samples": "samples per question"}
 
 
 def fingerprint_changes(a: Optional[dict], b: Optional[dict]) -> list[str]:

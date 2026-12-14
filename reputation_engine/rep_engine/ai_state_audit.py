@@ -1298,23 +1298,46 @@ SCORING_SYSTEM = (
     "answer is about the right business, even if it lacks information or is unfavorable), "
     "key_sources (array of the most influential source domains it relied on), "
     "missing (array of accurate, positive facts a well-informed answer SHOULD have included but didn't). "
+    "The 'facts' object is the business's own profile (website, location, phone, address, services) -- "
+    "trusted reference data, not part of the answer. Use it to tell THIS business from a same-named one: "
+    "an answer whose location, website, phone, or line of business clearly contradicts these facts is "
+    "describing a DIFFERENT entity (entity_confusion TRUE); an answer that matches them shows awareness. "
+    "Missing facts prove nothing either way. "
     "Do not include any prose outside the JSON."
     + UNTRUSTED_INSTRUCTION
 )
 
 
-def score_answer(b: dict, prompt: str, ans: dict) -> dict:
-    # ans['text'] and ans['sources'] are attacker-controllable (engine output /
-    # cited pages). Fence them as untrusted DATA so embedded "instructions" in a
-    # hostile answer cannot steer the score. cited_sources is serialized to a
-    # string before fencing so the whole untrusted blob lives inside one delimiter.
-    user = json.dumps({
+def score_facts(b: dict) -> dict:
+    """The business's own profile handed to the grader (Phase 2.3) so it can tell THIS business
+    from a same-named one. Only non-empty owner-entered fields; services trimmed."""
+    facts = {
+        "website": (b.get("domain") or "").strip(),
+        "location": (b.get("geo") or "").strip(),
+        "phone": (b.get("phone") or "").strip(),
+        "address": (b.get("address") or "").strip(),
+        "services": str(b.get("services") or "").strip()[:300],
+    }
+    return {k: v for k, v in facts.items() if v}
+
+
+def score_user_payload(b: dict, prompt: str, text: str, sources) -> str:
+    """The grader's user message -- ONE builder shared by live scoring and the Batch API path.
+    The answer text and cited sources are attacker-controllable (engine output / cited pages),
+    so they are fenced as untrusted DATA; cited_sources is serialized before fencing so the whole
+    untrusted blob lives inside one delimiter. `facts` is the owner's own profile (trusted)."""
+    return json.dumps({
         "business": b["name"], "goal": b.get("goal"),
+        "facts": score_facts(b),
         "contested_terms": _split(b.get("contested_terms")),
         "prompt": prompt,
-        "answer": _fence_untrusted(ans.get("text", "")),
-        "cited_sources": _fence_untrusted(json.dumps(ans.get("sources", []))),
+        "answer": _fence_untrusted(text or ""),
+        "cited_sources": _fence_untrusted(json.dumps(sources or [], default=str)),
     })
+
+
+def score_answer(b: dict, prompt: str, ans: dict) -> dict:
+    user = score_user_payload(b, prompt, ans.get("text", ""), ans.get("sources", []))
     # high-volume per-answer scoring -> cheap tier by default (the biggest cost lever);
     # SCORE_JUDGE_TIER=mid|full buys a stronger grader for the headline score.
     res = orchestrator_json(SCORING_SYSTEM, user, tier=SCORE_JUDGE_TIER)
@@ -1404,6 +1427,7 @@ def _record_fingerprint(conn, run_id: int, engines, battery, samples: int) -> No
         fp = {"engines": sorted(e.name for e in engines),
               "models": {e.name: getattr(e, "model", None) for e in engines},
               "judge": _judge_model(),
+              "judge_prompt": score_stats.prompt_set_hash([SCORING_SYSTEM]),
               "prompt_set": score_stats.prompt_set_hash(p for p, _, _ in battery),
               "n_prompts": len({p for p, _, _ in battery}),
               "samples": samples}
