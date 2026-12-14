@@ -33,8 +33,10 @@ from typing import Optional
 
 try:
     from .db import db
+    from . import score_stats as _ss
 except ImportError:  # pragma: no cover
     from db import db  # type: ignore
+    import score_stats as _ss  # type: ignore
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
 log = logging.getLogger("report_generator")
@@ -53,10 +55,11 @@ RUST = "8A3B2E"
 
 def _run_series(conn, business_id: int) -> list:
     runs = conn.execute(
-        "SELECT id, finished_at FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
+        "SELECT id, finished_at, fingerprint FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
         "AND finished_at IS NOT NULL AND status='complete' AND COALESCE(mode,'full')<>'fast' ORDER BY id ASC", (business_id,),
     ).fetchall()
     series = []
+    prev_cells, prev_fp = None, None
     for r in runs:
         # goal_alignment EXCLUDES wrong-entity answers (entity_confusion) -- a name-colliding tenant's
         # "someone else" answers must not dilute the headline reputation score, matching the exclusion
@@ -67,14 +70,41 @@ def _run_series(conn, business_id: int) -> list:
             "AVG(CASE WHEN surfaces_owned THEN 1 ELSE 0 END) owned "
             "FROM answers WHERE run_id=%s AND NOT COALESCE(failed,false)", (r["id"],),
         ).fetchone()
+        # Phase 2.1/2.2: noise range on this score, and a like-for-like verdict vs the previous
+        # audit over the (prompt, engine) cells BOTH measured, plus what changed in the setup.
+        cells = _ss.run_cells(conn, r["id"])
+        fp = _run_fingerprint(conn, r)
         series.append({
             "run_id": r["id"],
             "date": r["finished_at"].date().isoformat() if r["finished_at"] else "",
             "goal_alignment": float(m["ga"]) if m["ga"] is not None else None,
             "contested_rate": float(m["contested"]) if m["contested"] is not None else None,
             "owned_rate": float(m["owned"]) if m["owned"] is not None else None,
+            "score_ci": _ss.run_stats(cells)["ci"],
+            "n_cells": len(cells),
+            "engines": fp.get("engines") or [],
+            "change": _ss.compare(prev_cells, cells) if prev_cells is not None else None,
+            "setup_changes": _ss.fingerprint_changes(prev_fp, fp) if prev_fp is not None else [],
         })
+        prev_cells, prev_fp = cells, fp
     return series
+
+
+def _run_fingerprint(conn, run: dict) -> dict:
+    """The run's recorded setup (audit_runs.fingerprint), or -- for runs from before it was
+    recorded -- the engines and question set derived from its answers (models unknown)."""
+    fp = run.get("fingerprint")
+    if isinstance(fp, str):
+        try:
+            fp = json.loads(fp)
+        except ValueError:
+            fp = None
+    if isinstance(fp, dict) and fp:
+        return fp
+    rows = conn.execute("SELECT DISTINCT engine, prompt FROM answers WHERE run_id=%s",
+                        (run["id"],)).fetchall()
+    return {"engines": sorted({x["engine"] for x in rows if x["engine"]}),
+            "prompt_set": _ss.prompt_set_hash(x["prompt"] for x in rows)}
 
 
 def _before_after(conn, business_id: int, limit: int = 4) -> list:

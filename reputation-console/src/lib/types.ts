@@ -592,12 +592,27 @@ export interface DiscoveryTarget {
   contact_verified?: boolean | null;
 }
 
+// Like-for-like change vs the previous audit, over the (question, engine) cells both measured.
+export interface ScoreChange {
+  shared_cells: number;
+  prev_cells: number;
+  cur_cells: number;
+  delta: number | null; // points
+  ci: number | null; // ± points (95%)
+  verdict: "up" | "down" | "noise" | "insufficient";
+}
+
 export interface SeriesPoint {
   run_id: number;
   date: string;
   goal_alignment: number;
   contested_rate: number;
   owned_rate: number;
+  score_ci?: number | null; // ± points (95%) noise range on this audit's score
+  n_cells?: number;
+  engines?: string[];
+  change?: ScoreChange | null;
+  setup_changes?: string[]; // what differs from the previous audit's setup
 }
 
 export interface AuditRun {

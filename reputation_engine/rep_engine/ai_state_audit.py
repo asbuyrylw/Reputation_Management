@@ -1315,8 +1315,9 @@ def score_answer(b: dict, prompt: str, ans: dict) -> dict:
         "answer": _fence_untrusted(ans.get("text", "")),
         "cited_sources": _fence_untrusted(json.dumps(ans.get("sources", []))),
     })
-    # high-volume per-answer scoring -> cheap tier (the biggest cost lever).
-    res = orchestrator_json(SCORING_SYSTEM, user, tier="cheap")
+    # high-volume per-answer scoring -> cheap tier by default (the biggest cost lever);
+    # SCORE_JUDGE_TIER=mid|full buys a stronger grader for the headline score.
+    res = orchestrator_json(SCORING_SYSTEM, user, tier=SCORE_JUDGE_TIER)
     if not res:
         return {}
     try:
@@ -1338,6 +1339,10 @@ def score_answer(b: dict, prompt: str, ans: dict) -> dict:
 # for every (prompt, engine) -> a direct cost multiplier. Set AUDIT_SAMPLES_DEFAULT=1 to roughly
 # halve audit COGS fleet-wide; a per-business config row still overrides this.
 _DEFAULT_SAMPLES = max(1, int(os.getenv("AUDIT_SAMPLES_DEFAULT", "2")))
+# Grader tier for per-answer scoring: cheap (default, lowest cost) | mid | full.
+SCORE_JUDGE_TIER = (os.getenv("SCORE_JUDGE_TIER", "cheap").strip().lower() or "cheap")
+if SCORE_JUDGE_TIER not in ("cheap", "mid", "full"):
+    SCORE_JUDGE_TIER = "cheap"
 
 
 def _samples_per_prompt(conn, business_id: int) -> int:
@@ -1382,6 +1387,31 @@ def _should_stop_sampling(scores: list[float]) -> bool:
     stable = spread <= _ADAPT_STABLE_SPREAD
     clear_of_boundary = abs(mean) >= _ADAPT_BOUNDARY
     return stable and clear_of_boundary
+
+
+def _judge_model() -> str:
+    """The model that grades answers (SCORE_JUDGE_TIER), for the run fingerprint."""
+    am, om = _model_for(SCORE_JUDGE_TIER)
+    return am if ORCHESTRATOR == "anthropic" else om
+
+
+def _record_fingerprint(conn, run_id: int, engines, battery, samples: int) -> None:
+    """Store the setup this audit ran with (accuracy Phase 2.2), so two audits are only
+    compared like-for-like and a chart can mark where the engines, models, grader or
+    question set changed. Never blocks the audit."""
+    try:
+        from . import score_stats
+        fp = {"engines": sorted(e.name for e in engines),
+              "models": {e.name: getattr(e, "model", None) for e in engines},
+              "judge": _judge_model(),
+              "prompt_set": score_stats.prompt_set_hash(p for p, _, _ in battery),
+              "n_prompts": len({p for p, _, _ in battery}),
+              "samples": samples}
+        conn.execute("UPDATE audit_runs SET fingerprint=%s WHERE id=%s", (json.dumps(fp), run_id))
+        conn.commit()
+    except Exception as e:  # noqa: BLE001 -- column may be missing before the migration runs
+        conn.rollback()
+        log.warning("audit fingerprint not recorded for run %s: %s", run_id, e)
 
 
 def _audit_check_budget_or_exit(business_id: int) -> None:
@@ -1468,6 +1498,7 @@ def audit(business_id: int, fast: bool = False) -> int:
                 battery = build_prompt_battery_lensed(b)
                 samples = _samples_per_prompt(conn, business_id)
             engines = active_engines()
+            _record_fingerprint(conn, run_id, engines, battery, samples)
             log.info("Auditing '%s' (%s): %d prompt-lenses x %d engines x %d samples",
                      b["name"], "fast" if fast else "full", len(battery), len(engines), samples)
             # Per-engine circuit breaker for THIS run. After _AUDIT_CIRCUIT_TRIP consecutive
@@ -1529,11 +1560,8 @@ def audit(business_id: int, fast: bool = False) -> int:
                                         _u["input"] if _u else cost.approx_tokens(prompt),
                                         _u["output"] if _u else cost.approx_tokens(ans.get("text", "")))
                             if not _batch_scoring():
-                                # scoring (done in the worker thread) costs money on the cheap tier
-                                _score_model, _ = _model_for("cheap") if ORCHESTRATOR == "anthropic" \
-                                    else (None, None)
-                                if _score_model is None:
-                                    _, _score_model = _model_for("cheap")
+                                # scoring (done in the worker thread) costs money on the judge tier
+                                _score_model = _judge_model()
                                 _si, _so = _score_cost_tokens(ans.get("text", ""))
                                 cost.record(business_id, run_id, ORCHESTRATOR, "score", _score_model,
                                             _si, _so)
@@ -1680,7 +1708,7 @@ def refresh_failed_answers(business_id: int, engines: Optional[list[str]] = None
             cost.record(business_id, run_id, eng.name, "answer", getattr(eng, "model", eng.name),
                         _u["input"] if _u else cost.approx_tokens(r["prompt"]),
                         _u["output"] if _u else cost.approx_tokens(ans.get("text", "")))
-            _, _score_model = _model_for("cheap")
+            _score_model = _judge_model()   # (was always the OpenAI model, even when Anthropic grades)
             _si, _so = _score_cost_tokens(ans.get("text", ""))
             cost.record(business_id, run_id, ORCHESTRATOR, "score", _score_model, _si, _so)
             # Replace the failed row via the canonical persist path (delete + re-insert) so the

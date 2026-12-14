@@ -122,7 +122,7 @@ def build_score_requests(b: dict, answers: list[dict]) -> list[dict]:
     """One batch request per answer (custom_id = 'ans-{id}'), reusing the audit
     SCORING_SYSTEM and the SAME untrusted-content fencing as the synchronous
     score_answer path."""
-    model, _ = a._model_for("cheap")
+    model, _ = a._model_for(a.SCORE_JUDGE_TIER)   # Batch API is Anthropic-only
     reqs = []
     for ans in answers:
         user = json.dumps({

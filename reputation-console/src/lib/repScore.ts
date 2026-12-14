@@ -34,14 +34,42 @@ export function repClasses(score: number | null | undefined): string {
 // dashboard card so the headline score + its deltas can never drift between surfaces. `score` is
 // the single 0–100 AI Reputation Score (repScore of the latest goal_alignment); `deltaVsLast`
 // compares the latest two audits; `deltaSinceStart` compares the latest to the first.
+export interface ScoreChangeLite {
+  delta: number | null;
+  ci: number | null;
+  verdict: "up" | "down" | "noise" | "insufficient";
+  shared_cells: number;
+}
+
 export interface DashboardScore {
   score: number | null;
   band: { label: string; tone: RepTone };
   deltaVsLast: number | null;
   deltaSinceStart: number | null;
+  ci: number | null; // ± points: the noise range on the latest score
+  change: ScoreChangeLite | null; // like-for-like verdict vs the previous audit
+  setupChanges: string[]; // engines/models/grader/question set that changed since the last audit
 }
 
-export function dashboardScore(series: { goal_alignment: number | null }[] | null | undefined): DashboardScore {
+type SeriesLike = {
+  goal_alignment: number | null;
+  score_ci?: number | null;
+  change?: ScoreChangeLite | null;
+  setup_changes?: string[];
+};
+
+// One plain-language line for the latest change: real move, within noise, or not comparable.
+export function changeText(c: ScoreChangeLite | null | undefined): { text: string; tone: "good" | "alert" | "flat" } | null {
+  if (!c) return null;
+  if (c.verdict === "up" || c.verdict === "down") {
+    const up = c.verdict === "up";
+    return { text: `${up ? "Up" : "Down"} ${Math.abs(c.delta ?? 0)} pts vs last audit — a real change`, tone: up ? "good" : "alert" };
+  }
+  if (c.verdict === "noise") return { text: `No real change since the last audit (moves within ±${c.ci ?? 0} pts are noise)`, tone: "flat" };
+  return { text: "Not comparable to the last audit — too few of the same questions and engines", tone: "flat" };
+}
+
+export function dashboardScore(series: SeriesLike[] | null | undefined): DashboardScore {
   const s = series ?? [];
   const at = (i: number) => (i >= 0 && i < s.length ? repScore(s[i]?.goal_alignment ?? null) : null);
   const lastIdx = s.length - 1;
@@ -53,5 +81,8 @@ export function dashboardScore(series: { goal_alignment: number | null }[] | nul
     band: repBand(score),
     deltaVsLast: score != null && prev != null ? score - prev : null,
     deltaSinceStart: score != null && first != null && s.length >= 2 ? score - first : null,
+    ci: s[lastIdx]?.score_ci ?? null,
+    change: s[lastIdx]?.change ?? null,
+    setupChanges: s[lastIdx]?.setup_changes ?? [],
   };
 }

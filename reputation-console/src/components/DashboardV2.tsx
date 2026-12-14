@@ -7,7 +7,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Answer, LocalSeoGoal, CompareResult, LocalRankSummary, ShareOfVoice, WorkOrder } from "@/lib/types";
-import { repBand, repScore } from "@/lib/repScore";
+import { changeText, repBand, repScore, type ScoreChangeLite } from "@/lib/repScore";
 
 type WeakQ = { prompt?: string; addressed_by?: string };
 const _norm = (s?: string | null) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -95,10 +95,12 @@ function worstReason(a: Answer): string {
 
 // The score card — gauge + band + delta + path-to-goal bar with ETA. Reused by the dashboard
 // ScoreHero (beside the worst answers) and the AI Visibility overview (beside "what it means").
-export function ScorePanel({ score, delta, goalScore, aiDate, aiMonths, eyebrow = "AI Reputation Score" }: {
+export function ScorePanel({ score, delta, goalScore, aiDate, aiMonths, eyebrow = "AI Reputation Score", ci, change, setupChanges }: {
   score: number | null; delta?: number | null; goalScore: number | null;
   aiDate?: string | null; aiMonths?: number | null; eyebrow?: string;
+  ci?: number | null; change?: ScoreChangeLite | null; setupChanges?: string[];
 }) {
+  const ct = changeText(change);
   const band = repBand(score);
   const col = scoreColor(score);
   const fillPct = score != null ? Math.max(2, Math.min(100, score)) : 0;
@@ -109,11 +111,20 @@ export function ScorePanel({ score, delta, goalScore, aiDate, aiMonths, eyebrow 
         <ScoreGauge score={score} />
         <div className="flex flex-1 flex-col gap-[11px]">
           <div className="eyebrow">{eyebrow}</div>
-          <span className="inline-flex items-center gap-1.5 self-start rounded-full px-[11px] py-[5px] font-mono text-[12px] font-semibold uppercase tracking-[0.04em]" style={{ background: `${col}1a`, color: col }}>{band.label}</span>
-          {delta != null && Math.abs(delta) >= 0.5 && (
+          <span className="inline-flex items-center gap-1.5 self-start rounded-full px-[11px] py-[5px] font-mono text-[12px] font-semibold uppercase tracking-[0.04em]" style={{ background: `${col}1a`, color: col }}>
+            {band.label}{score != null && ci != null && ci > 0 ? <span className="normal-case opacity-80" title="95% range: asking the same questions again would land within this range">· {score} ± {ci}</span> : null}
+          </span>
+          {ct ? (
+            <span className={`inline-flex items-center gap-1.5 self-start rounded-full px-[11px] py-[5px] font-mono text-[12px] font-semibold tracking-[0.02em] ${ct.tone === "good" ? "bg-good-bg text-good" : ct.tone === "alert" ? "bg-alert-bg text-alert" : "bg-line text-ink-3"}`}>
+              {ct.tone === "good" ? "▲ " : ct.tone === "alert" ? "▼ " : ""}{ct.text}
+            </span>
+          ) : delta != null && Math.abs(delta) >= 0.5 && (
             <span className={`inline-flex items-center gap-1.5 self-start rounded-full px-[11px] py-[5px] font-mono text-[12px] font-semibold uppercase tracking-[0.04em] ${delta >= 0 ? "bg-good-bg text-good" : "bg-alert-bg text-alert"}`}>
               {delta >= 0 ? "▲" : "▼"} {Math.abs(delta)} pts vs last audit
             </span>
+          )}
+          {setupChanges && setupChanges.length > 0 && (
+            <div className="text-[12.5px] leading-snug text-ink-4">Setup changed since the last audit: {setupChanges.join("; ")}. The change above compares only the questions and engines both audits had.</div>
           )}
           <div className="text-[14px] leading-relaxed text-ink-3">How favorably AI assistants describe you, averaged across engines. <b className="font-semibold text-ink-2">The indigo marker below is your goal — {goalScore ?? "—"}.</b></div>
         </div>
@@ -169,13 +180,14 @@ export function WorstAnswersPanel({ worst, limit = 2, workOrders, weak }: { wors
   );
 }
 
-export function ScoreHero({ score, delta, goalScore, aiDate, aiMonths, worst, workOrders, weak }: {
+export function ScoreHero({ score, delta, goalScore, aiDate, aiMonths, worst, workOrders, weak, ci, change, setupChanges }: {
+  ci?: number | null; change?: ScoreChangeLite | null; setupChanges?: string[];
   score: number | null; delta?: number | null; goalScore: number | null;
   aiDate?: string | null; aiMonths?: number | null; worst: Answer[]; workOrders?: WorkOrder[]; weak?: WeakQ[];
 }) {
   return (
     <section className="mb-5 grid grid-cols-1 gap-5 lg:grid-cols-[1.55fr_1fr]">
-      <ScorePanel score={score} delta={delta} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} />
+      <ScorePanel score={score} delta={delta} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} ci={ci} change={change} setupChanges={setupChanges} />
       <WorstAnswersPanel worst={worst} workOrders={workOrders} weak={weak} />
     </section>
   );
