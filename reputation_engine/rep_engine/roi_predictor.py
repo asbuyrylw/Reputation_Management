@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 
 try:
     from .db import db
@@ -55,6 +56,8 @@ _EFFORT = {
 # Score = (goal_alignment + 1)/2 * 100, so d(score)/d(goal_alignment) = 50 (NOT 100). Learned/prior
 # gains are goal_alignment-per-unit; convert them to 0-100 SCORE POINTS with this factor.
 _GA_TO_POINTS = 50.0
+# Longest horizon shown (months); matches TIMELINE_MONTHS_CAP in timeline_estimator.
+_HORIZON_MONTHS_CAP = float(os.getenv("TIMELINE_MONTHS_CAP", "36"))
 _MAX_TASK_POINTS = 25.0   # defensive cap: no single task credibly moves the 0-100 score by >25 pts
 
 
@@ -201,6 +204,8 @@ def predict_plan(business_id: int) -> dict:
     horizon_weeks = None
     if total > 0 and bl_gain and bl_gain > 0:
         horizon_weeks = max(2, round((total / _GA_TO_POINTS) / bl_gain * 4.3))  # points->goal_alignment->months->weeks
+        # Phase 3: same ceiling as the timeline, so a tiny learned pace can't read as a decade
+        horizon_weeks = min(horizon_weeks, round(_HORIZON_MONTHS_CAP * 4.345))
     # You can't gain past 100: cap the predicted lift at the remaining headroom and scale the
     # per-capability rows proportionally, so a long plan can never surface an impossible "+114" on
     # a 0-100 scale. current_score derives from the latest run's goal_alignment (the canonical score).

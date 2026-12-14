@@ -6,7 +6,7 @@ import { useBusiness } from "@/lib/business";
 import { useLocalRankings, useCompare, useSiteAudit, useLocalSeoGoal, useTargetKeywords, useReviews, useReviewRequest, useOurContentImpact, useReviewSla, useSendReviewRequests, useSiteHealthTrend, useSchemaVerify, useGscSummary, usePageSpeed, useRunPageSpeed, useIndexHealth, useSubmitSitemap } from "@/lib/hooks";
 import { Card, PageHeader, Spinner } from "@/components/ui";
 import { EmptyState, CopyButton, DataSection } from "@/components/primitives";
-import { SecHead } from "@/components/DashboardV2";
+import { SecHead, progressPct } from "@/components/DashboardV2";
 import { JobProgressBanner } from "@/components/JobProgressBanner";
 import { RunJobButton } from "@/components/RunJobButton";
 import { SearchPerformanceCard } from "@/components/SearchPerformanceCard";
@@ -51,14 +51,17 @@ function SiteHealthGauge({ score }: { score: number | null }) {
 function SeoGoalCard({ goal, gscConnected }: { goal?: LocalSeoGoal; gscConnected: boolean }) {
   const exp = goal?.projection?.expected;
   const now = goal?.current_page_one_rate != null ? Math.round(goal.current_page_one_rate * 100) : 0;
+  // the target is env-tunable on the backend -- never a hardcoded 80%
+  const targetPct = Math.round((goal?.target_page_one_rate ?? 0.8) * 100);
+  const startPct = goal?.start_page_one_rate != null ? Math.round(goal.start_page_one_rate * 100) : null;
   return (
     <Card className="flex flex-col">
       <div className="eyebrow mb-3">Goal · get to page 1 of Google</div>
-      <div className="font-display text-[28px] font-semibold tracking-[-0.02em] text-ink">{fmtDate(exp?.target_date)}</div>
-      <p className="mt-1 text-[13.5px] text-ink-3">{exp?.months ? `~${exp.months} months` : "Projection pending"} to rank on page 1 for 80% of your local searches.</p>
+      <div className="font-display text-[28px] font-semibold tracking-[-0.02em] text-ink">{exp?.target_date ? fmtDate(exp.target_date) : "No date yet"}</div>
+      <p className="mt-1 text-[13.5px] text-ink-3">{exp?.months ? `~${exp.months} months` : goal?.status ?? "Projection pending"}{exp?.months ? ` to rank on page 1 for ${targetPct}% of your local searches.` : ""}</p>
       <div className="my-4">
-        <div className="mb-1.5 flex justify-between font-mono text-[12px]"><span className="text-ink-4">now · {now}% on page 1</span><span className="font-semibold text-indigo-strong">target 80%</span></div>
-        <div className="h-2 overflow-hidden rounded-full bg-line"><i className="block h-full rounded-full bg-indigo" style={{ width: `${Math.max(2, Math.round((now / 80) * 100))}%` }} /></div>
+        <div className="mb-1.5 flex justify-between font-mono text-[12px]"><span className="text-ink-4">now · {now}% on page 1</span><span className="font-semibold text-indigo-strong">target {targetPct}%</span></div>
+        <div className="h-2 overflow-hidden rounded-full bg-line"><i className="block h-full rounded-full bg-indigo" style={{ width: `${progressPct(now, targetPct, startPct)}%` }} /></div>
       </div>
       {!gscConnected && (
         <div className="mt-auto rounded-[11px] border border-amber/30 bg-amber-bg px-3.5 py-3">

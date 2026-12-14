@@ -31,15 +31,18 @@ import json
 import logging
 import math
 import os
-from datetime import date, timedelta
+from datetime import date
+from typing import Optional
 
 
 try:
     from .challenge import challenge_profile
     from .db import db
+    from . import trend_fit as _tf
 except ImportError:  # pragma: no cover
     from challenge import challenge_profile  # type: ignore
     from db import db  # type: ignore
+    import trend_fit as _tf  # type: ignore
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
 log = logging.getLogger("timeline_estimator")
@@ -55,6 +58,13 @@ BASE_MONTHLY_GAIN = float(os.getenv("BASE_MONTHLY_GAIN", "0.12"))   # PH 3
 TIMELINE_MIN_SPAN_DAYS = int(os.getenv("TIMELINE_MIN_SPAN_DAYS", "14"))
 # No projection runs past this many months; longer reads "N+ months" (window["capped"]).
 TIMELINE_MONTHS_CAP = float(os.getenv("TIMELINE_MONTHS_CAP", "36"))
+# Smallest noise any one audit's goal_alignment is assumed to carry (0.03 ga = 1.5 score points),
+# so two audits alone can never produce a falsely precise pace.
+TIMELINE_POINT_SD_GA = float(os.getenv("TIMELINE_POINT_SD_GA", "0.03"))
+# Content work orders that must be due before shipped-vs-planned pace is trusted.
+TIMELINE_MIN_DUE_FOR_PACE = int(os.getenv("TIMELINE_MIN_DUE_FOR_PACE", "3"))
+_CONTENT_CAPS = {"content_writing", "schema_markup", "review_generation",
+                 "press_outreach", "media_list_building", "link_building"}
 
 
 
@@ -106,65 +116,97 @@ def _entrenchment(conn, business_id: int) -> dict:
 # ----------------------------------------------------------------------------
 # 2. Plan throughput -- how much accurate content/corroboration is being shipped?
 # ----------------------------------------------------------------------------
-def _throughput(conn, business_id: int) -> dict:
-    """A multiplier >0. ~1.0 = an average plan cadence; >1 faster, <1 slower.
-    Driven by count of content + corroboration work orders and how many are
-    already moving (done/in-progress)."""
+def _throughput(conn, business_id: int, today: date | None = None) -> dict:
+    """Shipped vs PLANNED content/corroboration work (Phase 3). The plan dates every work order
+    (work_orders.target_date); a piece is shipped when its status is done/verified. Returns:
+      multiplier  -- shipped / due-by-today, clamped 0.25..1.5 (1.0 until enough is due). Applied to
+                     the baseline pace: a plan that isn't shipping cannot move the score on schedule.
+      slip_weeks  -- how far behind the plan's own dates the next owed piece is (0 when on time).
+    Counting work orders alone (the old volume factor) rewarded a big plan whether or not it shipped."""
+    today = today or date.today()
     rows = conn.execute(
-        "SELECT capability, status FROM work_orders WHERE business_id=%s", (business_id,)
+        "SELECT capability, status, target_date FROM work_orders WHERE business_id=%s "
+        "AND COALESCE(status,'') <> 'canceled'", (business_id,)
     ).fetchall()
-    if not rows:
-        return {"multiplier": 1.0, "basis": "no tracked work orders -- assumed average cadence",
-                "content_wos": 0, "active_wos": 0}
-    content_caps = {"content_writing", "schema_markup", "review_generation",
-                    "press_outreach", "media_list_building", "link_building"}
-    content_wos = sum(1 for r in rows if r["capability"] in content_caps)
-    active = sum(1 for r in rows if r["status"] in ("in_progress", "done", "verified"))
-    total = len(rows)
-    # more content WOs => faster crowding-out; more already active => momentum
-    volume_factor = min(1.6, 0.7 + 0.06 * content_wos)        # 0.7 .. 1.6
-    momentum_factor = 0.8 + 0.4 * (active / total if total else 0)  # 0.8 .. 1.2
-    mult = round(volume_factor * momentum_factor, 3)
-    return {"multiplier": mult, "content_wos": content_wos, "active_wos": active,
-            "basis": "content/corroboration volume x execution momentum"}
+    content = [r for r in rows if r["capability"] in _CONTENT_CAPS]
+    if not content:
+        return {"multiplier": 1.0, "basis": "no planned content yet -- assumed the plan ships on time",
+                "content_wos": 0, "due": 0, "shipped": 0, "slip_weeks": 0}
+    shipped = sum(1 for r in content if r["status"] in ("done", "verified"))
+    due = sorted(r["target_date"] for r in content
+                 if r["target_date"] is not None and r["target_date"] <= today)
+    slip_weeks = 0
+    if shipped < len(due):
+        # the (shipped+1)-th due piece is the oldest one still owed
+        slip_weeks = max(0, (today - due[shipped]).days // 7)
+    if len(due) >= TIMELINE_MIN_DUE_FOR_PACE:
+        mult = max(0.25, min(1.5, shipped / len(due)))
+        basis = f"{shipped} of {len(due)} planned pieces due so far are shipped"
+    else:
+        mult = 1.0
+        basis = f"only {len(due)} planned piece(s) due so far -- assumed the plan ships on time"
+    return {"multiplier": round(mult, 3), "content_wos": len(content), "due": len(due),
+            "shipped": shipped, "slip_weeks": slip_weeks, "basis": basis}
 
 
 # ----------------------------------------------------------------------------
 # 3. Observed velocity -- the real rate of change for THIS business
 # ----------------------------------------------------------------------------
+def _run_ga(conn, run_id: int) -> tuple[Optional[float], Optional[float]]:
+    """(goal_alignment, its standard error) for one audit, from the same per-(prompt, engine) cells
+    the dashboard score uses (failed and wrong-entity answers excluded)."""
+    try:
+        from . import score_stats as _ss
+    except ImportError:  # pragma: no cover
+        import score_stats as _ss  # type: ignore
+    cells = _ss.run_cells(conn, run_id)
+    n_ans = sum(n for _, n in cells.values())
+    if not n_ans:
+        return None, None
+    ga = sum(m * n for m, n in cells.values()) / n_ans
+    means = [m for m, _ in cells.values()]
+    se = _ss._sd(means) / math.sqrt(len(means)) if len(means) >= 2 else None
+    return ga, se
+
+
 def _observed_velocity(conn, business_id: int) -> dict:
-    """Monthly goal_alignment gain measured from this business's own audit history.
-    None until there are >=2 completed runs. This is the strongest predictor once
-    available and should dominate the estimate."""
+    """Monthly goal_alignment pace fitted over EVERY completed full audit of this business
+    (weighted by each audit's own noise), not just the first and last. None until there are 2+
+    audits at least TIMELINE_MIN_SPAN_DAYS apart."""
     runs = conn.execute(
         "SELECT id, finished_at FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
         "AND finished_at IS NOT NULL AND status='complete' AND COALESCE(mode,'full')<>'fast' "
-        "ORDER BY id ASC", (business_id,),
+        "ORDER BY finished_at ASC", (business_id,),
     ).fetchall()
-    if len(runs) < 2:
-        return {"monthly_gain": None, "runs": len(runs),
-                "basis": "need >=2 audits for measured velocity"}
-
-    def ga(rid):
-        v = conn.execute("SELECT AVG(goal_alignment) g FROM answers WHERE run_id=%s "
-                         "AND NOT COALESCE(failed,false) AND NOT COALESCE(entity_confusion,false)",
-                         (rid,)).fetchone()["g"]
-        return float(v) if v is not None else None
-
-    first, last = runs[0], runs[-1]
-    g0, g1 = ga(first["id"]), ga(last["id"])
-    if g0 is None or g1 is None or not first["finished_at"] or not last["finished_at"]:
-        return {"monthly_gain": None, "runs": len(runs), "basis": "insufficient scored data"}
-    days = max((last["finished_at"] - first["finished_at"]).days, 1)
-    if days < TIMELINE_MIN_SPAN_DAYS:
-        # two audits days apart can't show a real pace (a 1-day gap x30 inflates noise 30-fold)
-        return {"monthly_gain": None, "runs": len(runs), "span_days": days,
-                "basis": f"audits only {days} day(s) apart; need >= {TIMELINE_MIN_SPAN_DAYS} days "
-                         "for a measured pace"}
-    monthly_gain = (g1 - g0) / days * 30.0
-    return {"monthly_gain": round(monthly_gain, 4), "runs": len(runs),
-            "current_alignment": round(g1, 3), "span_days": days,
-            "basis": "measured goal_alignment change per 30 days for this business"}
+    pts, t0 = [], None
+    first_ga = last_ga = None
+    last_at = None
+    for r in runs:
+        ga, se = _run_ga(conn, r["id"])
+        if ga is None:
+            continue
+        t0 = t0 or r["finished_at"]
+        pts.append(((r["finished_at"] - t0).total_seconds() / 86400.0, ga, se))
+        first_ga = ga if first_ga is None else first_ga
+        last_ga, last_at = ga, r["finished_at"]
+    out = {"monthly_gain": None, "se": None, "runs": len(pts), "trend": None,
+           "current_alignment": round(last_ga, 3) if last_ga is not None else None,
+           "start_alignment": round(first_ga, 3) if first_ga is not None else None,
+           "as_of": last_at.date().isoformat() if last_at else None}
+    if len(pts) < 2:
+        out["basis"] = "need >=2 audits for measured velocity"
+        return out
+    tr = _tf.fit_trend(pts, min_span_days=TIMELINE_MIN_SPAN_DAYS, point_sd_floor=TIMELINE_POINT_SD_GA)
+    span = round(pts[-1][0] - pts[0][0])
+    out["span_days"] = span
+    if tr is None:
+        # audits days apart can't show a real pace (a 1-day gap x30 inflates noise 30-fold)
+        out["basis"] = (f"audits only {span} day(s) apart; need >= {TIMELINE_MIN_SPAN_DAYS} days "
+                        "for a measured pace")
+        return out
+    out.update({"monthly_gain": round(tr.slope, 4), "se": round(tr.se, 4), "trend": tr,
+                "basis": f"pace fitted over {tr.n} audits across {span} days for this business"})
+    return out
 
 
 # ----------------------------------------------------------------------------
@@ -200,48 +242,33 @@ def estimate(business_id: int, quiet: bool = False) -> dict:
 
     remaining = max(0.0, DOMINANCE_TARGET - cur)
 
-    # --- choose the monthly-gain estimate ---
-    if vel["monthly_gain"] is not None and vel["monthly_gain"] > 0:
-        # observed velocity dominates once we have it -- it already reflects whether the
-        # business is filling a void or fighting negatives, so no factor is applied.
-        expected_gain = vel["monthly_gain"]
-        confidence = "high" if vel["runs"] >= 4 else "medium"
-        gain_basis = "observed velocity (this business)"
+    # --- the pace: the baseline model, then the business's own measured pace blended in ---
+    # Baseline: literature gain, slowed by entrenchment, scaled by shipped-vs-planned content and the
+    # challenge profile's void-fill factor (awareness gaps fill faster than negatives crowd out).
+    entrench_drag = 1.0 - 0.6 * ent["grade"]            # 0.4 .. 1.0
+    prior = BASE_MONTHLY_GAIN * entrench_drag * thr["multiplier"] * void_fill_factor
+    tr = vel.get("trend")
+    pace, pace_sd, measured_w = _tf.blend(prior, _tf.PRIOR_SD_FRAC * prior,
+                                          tr.slope if tr else None, tr.se if tr else None)
+    stalled = _tf.is_stalled(tr)
+    confidence = _tf.confidence(pace, pace_sd, measured_w, tr.n if tr else 0)
+    if tr is None:
+        gain_basis = (f"baseline model (no measured pace yet); challenge={chal.get('profile')} "
+                      f"(void-fill x{void_fill_factor}); plan shipping x{thr['multiplier']}")
     else:
-        # baseline literature gain, adjusted by entrenchment (slows), throughput (speeds),
-        # and the challenge profile's void-fill factor (awareness gaps fill faster than
-        # negative narratives crowd out).
-        entrench_drag = 1.0 - 0.6 * ent["grade"]            # 0.4 .. 1.0
-        expected_gain = BASE_MONTHLY_GAIN * entrench_drag * thr["multiplier"] * void_fill_factor
+        gain_basis = (f"{round(measured_w * 100)}% your measured pace over {tr.n} audits, "
+                      f"{round((1 - measured_w) * 100)}% the baseline model")
+    if stalled:
         confidence = "low"
-        gain_basis = (f"baseline model (no measured velocity yet); challenge="
-                      f"{chal.get('profile')} (void-fill x{void_fill_factor})")
-        # if observed velocity exists but is <=0 (stalled), flag it
-        if vel["monthly_gain"] is not None:
-            gain_basis += " -- note: measured velocity is flat/negative; plan may need adjustment"
-            confidence = "low"
-
-    expected_gain = max(expected_gain, 1e-4)
-
-    def months_for(gain):
-        if remaining <= 0:
-            return 0.0
-        return remaining / gain
-
-    expected_months = months_for(expected_gain)
-    # range: optimistic = 35% faster, conservative = 75% slower
-    optimistic_months = expected_months * 0.65
-    conservative_months = expected_months * 1.75
+        gain_basis += " -- measured pace is flat or falling"
 
     today = date.today()
-
-    def to_window(months):
-        capped = months > TIMELINE_MONTHS_CAP
-        months = min(months, TIMELINE_MONTHS_CAP)
-        weeks = round(months * 4.345)
-        target = today + timedelta(weeks=weeks)
-        return {"months": round(months, 1), "weeks": weeks, "target_date": target.isoformat(),
-                "capped": capped}
+    if stalled and remaining > 0:
+        projection = {k: _tf._window(None, TIMELINE_MONTHS_CAP)
+                      for k in ("optimistic", "expected", "conservative")}
+    else:
+        projection = _tf.project(remaining, pace, pace_sd, months_cap=TIMELINE_MONTHS_CAP)
+    expected_gain = pace
 
     result = {
         "business": biz["name"],
@@ -253,13 +280,15 @@ def estimate(business_id: int, quiet: bool = False) -> dict:
         "gain_basis": gain_basis,
         "confidence": confidence,
         "challenge": chal,
-        "projection": {
-            "optimistic": to_window(optimistic_months),
-            "expected": to_window(expected_months),
-            "conservative": to_window(conservative_months),
-        },
+        "monthly_gain_sd": round(pace_sd, 4),
+        "measured_weight": round(measured_w, 2),
+        "start_alignment": vel.get("start_alignment"),
+        "as_of": vel.get("as_of"),
+        "slip_weeks": thr.get("slip_weeks", 0),
+        "projection": projection,
         "drivers": {"entrenchment": ent, "plan_throughput": thr,
-                    "observed_velocity": vel, "challenge_profile": chal},
+                    "observed_velocity": {k: v for k, v in vel.items() if k != "trend"},
+                    "challenge_profile": chal},
         "disclaimer": (
             "This is a PROJECTION, not a guarantee. It estimates how long until the "
             "accurate narrative DOMINATES what AI assistants surface (drowning out, not "
@@ -268,14 +297,19 @@ def estimate(business_id: int, quiet: bool = False) -> dict:
             "competitor activity can shift the timeline."
         ),
     }
-    stalled = vel["monthly_gain"] is not None and vel["monthly_gain"] <= 0
-    result["on_track"] = not stalled
+    result["on_track"] = not stalled and not thr.get("slip_weeks")
     if remaining <= 0:
         result["status"] = "Target already met -- focus shifts to holding/defending the position."
     elif stalled:
-        result["status"] = ("Not on track: your measured score has been flat or falling, so no "
-                            "reliable date can be given. The dates shown assume the plan gets back "
-                            "to a normal pace.")
+        result["status"] = ("Not on track: your measured score has been flat or falling across "
+                            "your audits, so no date can be given until it starts rising again.")
+    elif projection["expected"].get("open_ended"):
+        result["on_track"] = False
+        result["status"] = ("No date yet: your audits so far move in different directions, so the "
+                            "pace can't be measured reliably. The next audit should settle it.")
+    elif thr.get("slip_weeks"):
+        result["status"] = (f"Behind plan: planned content is about {thr['slip_weeks']} week(s) "
+                            "behind its scheduled dates, which slows the projected date.")
     if not quiet:
         print(json.dumps(result, indent=2, default=str))
     return result

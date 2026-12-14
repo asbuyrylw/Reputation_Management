@@ -92,20 +92,29 @@ def _months_for(remaining: float, gain: float) -> float:
 
 
 def _window(months: float) -> dict:
+    # same cap as the timeline itself, so no scenario reads "in 400 months"
+    capped = months > te.TIMELINE_MONTHS_CAP
+    months = min(months, te.TIMELINE_MONTHS_CAP)
     weeks = round(months * 4.345)
     return {"months": round(months, 1), "weeks": weeks,
-            "target_date": (date.today() + timedelta(weeks=weeks)).isoformat()}
+            "target_date": (date.today() + timedelta(weeks=weeks)).isoformat(), "capped": capped}
 
 
 def advise(business_id: int, quiet: bool = False) -> dict:
     base = _baseline(business_id)
     est = base["est"]
     remaining = est["remaining_gap"]
-    base_gain = est["monthly_gain_estimate"]
+    # Phase 3: when the timeline gives NO date (a measured stall, or audits that disagree) there is
+    # no baseline window to save weeks from. Added actions are then modeled on their own (from a
+    # zero pace), and "weeks saved" is not shown -- only how soon each scenario could get there.
+    no_base_date = remaining > 0 and not (est.get("projection") or {}).get("expected", {}).get("target_date")
+    base_gain = 0.0 if no_base_date else max(0.0, est["monthly_gain_estimate"])
     # entrenchment drags the *effectiveness* of added levers the same way it drags
     # baseline gain, so added units are appropriately discounted for tough cases.
     entrench_drag = 1.0 - 0.6 * base["entrench_grade"]      # 0.4 .. 1.0
-    base_expected = _window(_months_for(remaining, base_gain))
+    base_expected = (est["projection"]["expected"] if no_base_date
+                     else _window(_months_for(remaining, base_gain)))
+    floor_months = 0.0 if no_base_date else base_expected["months"] * 0.4
 
     # learned per-lever effectiveness (this business's own history), if available.
     # Blend learned gain-per-unit toward the static default by confidence so early,
@@ -134,20 +143,24 @@ def advise(business_id: int, quiet: bool = False) -> dict:
         gain_lo = base_gain + weight * entrench_drag * lo
         gain_hi = base_gain + weight * entrench_drag * hi
         # adding units shortens time -> hi units gives the shorter (faster) window
-        w_with_lo = _window(max(_months_for(remaining, gain_lo), base_expected["months"] * 0.4))
-        w_with_hi = _window(max(_months_for(remaining, gain_hi), base_expected["months"] * 0.4))
-        saved_weeks_lo = base_expected["weeks"] - w_with_lo["weeks"]
-        saved_weeks_hi = base_expected["weeks"] - w_with_hi["weeks"]
+        w_with_lo = _window(max(_months_for(remaining, gain_lo), floor_months))
+        w_with_hi = _window(max(_months_for(remaining, gain_hi), floor_months))
+        if no_base_date:
+            saved = None
+        else:
+            saved = {"low": max(0, base_expected["weeks"] - w_with_lo["weeks"]),
+                     "high": max(0, base_expected["weeks"] - w_with_hi["weeks"])}
         per_lever.append({
             "lever": key,
             "unit": spec["unit"],
             "suggested_per_month": {"low": lo, "high": hi},
-            "weeks_saved_range": {"low": max(0, saved_weeks_lo), "high": max(0, saved_weeks_hi)},
+            "weeks_saved_range": saved,
+            "window_with_range": {"low_effort": w_with_lo, "high_effort": w_with_hi},
             "weight_basis": weight_basis,
             "note": spec["note"],
         })
     # rank by max weeks saved (impact-per-effort signal)
-    per_lever.sort(key=lambda x: x["weeks_saved_range"]["high"], reverse=True)
+    per_lever.sort(key=lambda x: x["window_with_range"]["high_effort"]["weeks"])   # fastest finish first
 
     # ---- 3 bundled scenarios: light / moderate / aggressive ----
     def bundle(intensity: float) -> dict:
@@ -163,7 +176,7 @@ def advise(business_id: int, quiet: bool = False) -> dict:
             added_gain += weight * entrench_drag * qty
             composition[spec["unit"]] = qty
         gain = base_gain + added_gain
-        months = max(_months_for(remaining, gain), base_expected["months"] * 0.4)
+        months = max(_months_for(remaining, gain), floor_months)
         return {"window": _window(months),
                 "monthly_added_actions": composition,
                 "new_monthly_gain_estimate": round(gain, 4)}

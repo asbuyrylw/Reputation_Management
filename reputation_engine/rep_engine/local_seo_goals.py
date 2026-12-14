@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date, timedelta
-from typing import Optional
 
 try:
     from .db import db
+    from . import trend_fit as _tf
 except ImportError:  # pragma: no cover
     from db import db  # type: ignore
+    import trend_fit as _tf  # type: ignore
 
 # Target: share of category-local searches where the business is on Google's first page.
 LOCAL_SEO_TARGET = float(os.getenv("LOCAL_SEO_TARGET", "0.8"))
@@ -28,6 +28,8 @@ TIMELINE_MIN_SPAN_DAYS = int(os.getenv("TIMELINE_MIN_SPAN_DAYS", "14"))
 # Last-resort monthly gain if EVERY grounded signal is unavailable (kept for backward compat). The
 # normal cold-start path now uses the grounded _coldstart_months() model instead of this flat guess.
 _BASE_MONTHLY_GAIN = float(os.getenv("LOCAL_SEO_BASE_GAIN", "0.06"))
+# Smallest noise one rank check's page-one rate is assumed to carry (a handful of queries is noisy).
+LOCAL_SEO_POINT_SD = float(os.getenv("LOCAL_SEO_POINT_SD", "0.05"))
 
 # gain_basis emitted only when EVERY grounded cold-start signal was unavailable (the legacy flat
 # guess). A stored goal carrying this basis predates the grounded cold-start model and is stale --
@@ -43,15 +45,28 @@ _DISCLAIMER = (
 
 
 def _page_one_rate_by_run(conn, business_id: int) -> list[tuple]:
-    """page-one rate for the subject per local-rank run, oldest first (for velocity)."""
+    """(run_id, time, page-one rate, n queries) for the subject per local-rank run, oldest first."""
     rows = conn.execute(
-        "SELECT run_id, MIN(created_at) AS ts, "
+        "SELECT run_id, MIN(created_at) AS ts, COUNT(*) AS n, "
         "AVG(CASE WHEN on_page_one THEN 1.0 ELSE 0.0 END) AS rate "
         "FROM local_rankings WHERE business_id=%s AND is_subject "
         "GROUP BY run_id ORDER BY MIN(created_at)",
         (business_id,),
     ).fetchall()
-    return [(r["run_id"], r["ts"], float(r["rate"])) for r in rows if r["rate"] is not None]
+    return [(r["run_id"], r["ts"], float(r["rate"]), int(r["n"] or 0))
+            for r in rows if r["rate"] is not None]
+
+
+def _history_points(history: list[tuple]) -> list[tuple]:
+    """(day offset, rate, sd) per check; sd = binomial noise of a rate measured on n queries."""
+    if not history:
+        return []
+    t0 = history[0][1]
+    out = []
+    for _rid, ts, rate, n in history:
+        sd = (rate * (1 - rate) / n) ** 0.5 if n else None
+        out.append(((ts - t0).total_seconds() / 86400.0, rate, sd))
+    return out
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
@@ -156,45 +171,33 @@ def estimate(business_id: int, quiet: bool = False, persist: bool = False) -> di
 
     remaining = max(0.0, target - cur)
 
-    monthly_gain: Optional[float] = None
-    basis, confidence = "", "low"
-    stalled = False
-    if len(history) >= 2:
-        _, t0, v0 = history[0]
-        _, t1, v1 = history[-1]
-        span_days = (t1 - t0).days
-        months = max(0.25, span_days / 30.0)
-        delta = v1 - v0
-        if span_days < TIMELINE_MIN_SPAN_DAYS:
-            delta = None   # checks too close together to show a real pace; use the cold-start model
-        elif delta <= 0:
-            stalled = True
-        if delta is not None and delta > 0:
-            monthly_gain = delta / months
-            basis = "measured from your own local-rank movement"
-            confidence = "high" if len(history) >= 4 else "medium"
-    if not monthly_gain or monthly_gain <= 0:
-        # No measured velocity yet -> a research-grounded estimate from current position + keyword
-        # difficulty + Google Business Profile strength (not a flat guess). Back-solve the monthly
-        # gain the projection math below expects so all downstream windows stay consistent.
-        try:
-            cs_months, basis = _coldstart_months(business_id, summ, cur, target)
-            monthly_gain = max(remaining / cs_months, 1e-4) if remaining > 0 else _BASE_MONTHLY_GAIN
-        except Exception:  # noqa: BLE001 -- never let optional-signal reads break the projection
-            monthly_gain = _BASE_MONTHLY_GAIN
-            basis = LEGACY_GAIN_BASIS
-        confidence = "low"
+    # 1) the starting assumption: research-grounded cold-start months -> a monthly pace
+    try:
+        cs_months, cs_basis = _coldstart_months(business_id, summ, cur, target)
+        prior = max(remaining / cs_months, 1e-4) if remaining > 0 else _BASE_MONTHLY_GAIN
+    except Exception:  # noqa: BLE001 -- never let optional-signal reads break the projection
+        prior, cs_basis = _BASE_MONTHLY_GAIN, LEGACY_GAIN_BASIS
+    # 2) the measured pace over EVERY local-rank check, each weighted by its own noise
+    tr = _tf.fit_trend(_history_points(history), min_span_days=TIMELINE_MIN_SPAN_DAYS,
+                       point_sd_floor=LOCAL_SEO_POINT_SD)
+    monthly_gain, pace_sd, measured_w = _tf.blend(prior, _tf.PRIOR_SD_FRAC * prior,
+                                                  tr.slope if tr else None, tr.se if tr else None)
+    stalled = _tf.is_stalled(tr)
+    confidence = "low" if stalled else _tf.confidence(monthly_gain, pace_sd, measured_w,
+                                                      tr.n if tr else 0)
+    if tr is None:
+        basis = cs_basis
+    else:
+        basis = (f"{round(measured_w * 100)}% your measured local-rank movement over {tr.n} checks, "
+                 f"{round((1 - measured_w) * 100)}% {cs_basis}")
+    if stalled:
+        basis += " -- measured rankings are flat or falling"
 
-    expected_months = 0.0 if remaining <= 0 else remaining / monthly_gain
-    today = date.today()
-
-    def win(months: float) -> dict:
-        # cap AFTER widening, so the conservative date honours LOCAL_SEO_MONTHS_CAP too
-        capped = months > LOCAL_SEO_MONTHS_CAP
-        months = min(months, LOCAL_SEO_MONTHS_CAP)
-        weeks = round(months * 4.345)
-        return {"months": round(months, 1), "weeks": weeks,
-                "target_date": (today + timedelta(weeks=weeks)).isoformat(), "capped": capped}
+    if stalled and remaining > 0:
+        projection = {k: _tf._window(None, LOCAL_SEO_MONTHS_CAP)
+                      for k in ("optimistic", "expected", "conservative")}
+    else:
+        projection = _tf.project(remaining, monthly_gain, pace_sd, months_cap=LOCAL_SEO_MONTHS_CAP)
 
     result = {
         "business": latest.get("business"),
@@ -203,14 +206,14 @@ def estimate(business_id: int, quiet: bool = False, persist: bool = False) -> di
         "remaining_gap": round(remaining, 3),
         "avg_organic_rank": summ.get("avg_organic_rank"),
         "monthly_gain_estimate": round(monthly_gain, 4),
+        "monthly_gain_sd": round(pace_sd, 4),
+        "measured_weight": round(measured_w, 2),
+        "start_page_one_rate": round(history[0][2], 3) if history else round(cur, 3),
+        "checks": len(history),
         "gain_basis": basis,
         "confidence": confidence,
         "target_searches": target_searches,
-        "projection": {
-            "optimistic": win(expected_months * 0.65),
-            "expected": win(expected_months),
-            "conservative": win(expected_months * 1.75),
-        },
+        "projection": projection,
         "disclaimer": _DISCLAIMER,
     }
     result["on_track"] = not stalled
@@ -218,8 +221,11 @@ def estimate(business_id: int, quiet: bool = False, persist: bool = False) -> di
         result["status"] = "Already on page 1 for most local searches -- focus on holding the position."
     elif stalled:
         result["status"] = ("Not on track: your local rankings have been flat or falling across your "
-                            "checks, so no reliable date can be given. The dates shown assume the "
-                            "plan gets back to a normal pace.")
+                            "checks, so no date can be given until they start rising again.")
+    elif projection["expected"].get("open_ended"):
+        result["on_track"] = False
+        result["status"] = ("No date yet: your rank checks so far move in different directions, so "
+                            "the pace can't be measured reliably. The next check should settle it.")
 
     if persist:
         try:

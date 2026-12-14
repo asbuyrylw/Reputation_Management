@@ -151,7 +151,8 @@ def test_timeline_months_are_capped(fresh_schema, monkeypatch):
     _run(fresh_schema, bid, datetime.now(), -0.899)
     out = te.estimate(bid, quiet=True)
     for w in out["projection"].values():
-        assert w["months"] <= te.TIMELINE_MONTHS_CAP
+        # Phase 3: a window may be open-ended (no date at all) instead of a capped date
+        assert w["months"] is None or w["months"] <= te.TIMELINE_MONTHS_CAP
     assert out["projection"]["conservative"]["capped"] is True
 
 
