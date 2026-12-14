@@ -212,3 +212,27 @@ def test_advisor_shows_no_weeks_saved_when_the_timeline_has_no_date(fresh_schema
     assert w["target_date"] is not None and w["months"] <= aa.te.TIMELINE_MONTHS_CAP
     weeks = [lv["window_with_range"]["high_effort"]["weeks"] for lv in adv["levers_ranked_by_impact"]]
     assert weeks == sorted(weeks)                               # fastest finish first
+
+
+@requires_db
+def test_local_flat_at_zero_for_many_checks_gives_no_cap_date(fresh_schema, monkeypatch):
+    # the production case (2026-12-14): 0% on page 1 across many checks used to show the 18-month
+    # cap as an "on track" date
+    from rep_engine import local_seo as ls
+    from rep_engine import local_seo_goals as lsg
+    bid = _biz(fresh_schema)
+    for k in range(12):
+        _local_check(fresh_schema, bid, 9100 + k, datetime.now() - timedelta(days=170 - 15 * k),
+                     [False] * 10)
+    monkeypatch.setattr(ls, "latest", lambda b: {"summary": {"page_one_rate": 0.0}, "queries": []})
+    out = lsg.estimate(bid, quiet=True)
+    assert out["on_track"] is False
+    assert "months away" in out["status"]
+    assert all(w["target_date"] is None for w in out["projection"].values())
+
+
+def test_beyond_cap_only_when_measured():
+    capped = {"expected": {"capped": True, "open_ended": False}}
+    assert tf.beyond_cap(capped, 0.9) is True
+    assert tf.beyond_cap(capped, 0.2) is False          # mostly assumption: keep the 'or later' date
+    assert tf.beyond_cap({"expected": {"capped": False}}, 0.9) is False

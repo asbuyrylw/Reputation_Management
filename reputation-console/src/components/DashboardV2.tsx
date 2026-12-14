@@ -221,10 +221,10 @@ export function progressPct(now: number | null | undefined, goal: number | null 
   return Math.round(Math.max(0, Math.min(100, (now / goal) * 100)));
 }
 
-function GoalCard({ tone, icon, title, now, target, targetLabel, fillPct, targetMark, date, months, offTrack, status }: {
+function GoalCard({ tone, icon, title, now, target, targetLabel, fillPct, targetMark, date, months, offTrack, status, capped }: {
   tone: "score" | "indigo"; icon: ReactNode; title: string; now: string; target: string;
   targetLabel: string; fillPct: number; targetMark: number; date?: string | null; months?: number | null; offTrack?: boolean;
-  status?: string;
+  status?: string; capped?: boolean;   // capped: the date is the longest we show, not a forecast
 }) {
   const grad = tone === "score" ? "linear-gradient(90deg,var(--score),#EBA46A)" : "linear-gradient(90deg,var(--indigo),#7C74F0)";
   return (
@@ -253,16 +253,16 @@ function GoalCard({ tone, icon, title, now, target, targetLabel, fillPct, target
       {date && (
         <div className="flex items-center gap-2 text-[14px] text-ink-3">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-[15px] w-[15px] shrink-0 text-indigo"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-          <span>Est. reached <b className="font-mono font-semibold text-ink-2">{fmtDate(date)}</b>{months ? ` · ~${months} months` : ""}</span>
+          <span>Est. reached <b className="font-mono font-semibold text-ink-2">{fmtDate(date)}{capped ? " or later" : ""}</b>{months ? ` · ~${months}${capped ? "+" : ""} months` : ""}</span>
         </div>
       )}
     </div>
   );
 }
 
-export function TwoGoals({ score, goalScore, aiDate, aiMonths, localGoal, aiOffTrack, aiStatus, aiStart }: {
+export function TwoGoals({ score, goalScore, aiDate, aiMonths, localGoal, aiOffTrack, aiStatus, aiStart, aiCapped }: {
   score: number | null; goalScore: number | null; aiDate?: string | null; aiMonths?: number | null; localGoal?: LocalSeoGoal; aiOffTrack?: boolean;
-  aiStatus?: string; aiStart?: number | null;
+  aiStatus?: string; aiStart?: number | null; aiCapped?: boolean;
 }) {
   const localNow = localGoal?.current_page_one_rate;
   const localOffTrack = localGoal?.on_track === false;
@@ -283,14 +283,14 @@ export function TwoGoals({ score, goalScore, aiDate, aiMonths, localGoal, aiOffT
           title={`AI Reputation · target ${goalScore ?? "—"}`}
           now={String(score ?? "—")} target={String(goalScore ?? "—")} targetLabel="goal"
           fillPct={progressPct(score, goalScore, aiStart)}
-          targetMark={100} date={aiDate} months={aiMonths} offTrack={aiOffTrack} status={aiStatus} />
+          targetMark={100} date={aiDate} months={aiMonths} offTrack={aiOffTrack} status={aiStatus} capped={aiCapped} />
         <GoalCard tone="indigo"
           icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4"><path d="M12 2C8 2 5 5 5 9c0 5 7 13 7 13s7-8 7-13c0-4-3-7-7-7z" /><circle cx="12" cy="9" r="2" /></svg>}
           title="Local SEO · reach page 1"
           now={localPct != null ? `${localPct}%` : "—"} target="Page 1" targetLabel={`${localTargetPct}% of searches`}
           fillPct={progressPct(localPct, localTargetPct, localStartPct)}
           targetMark={100} date={localExp?.target_date} months={localExp?.months ?? null} offTrack={localOffTrack}
-          status={localGoal?.status} />
+          status={localGoal?.status} capped={localExp?.capped} />
       </div>
     </>
   );

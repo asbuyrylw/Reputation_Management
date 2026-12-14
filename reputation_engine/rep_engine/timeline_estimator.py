@@ -268,6 +268,11 @@ def estimate(business_id: int, quiet: bool = False) -> dict:
                       for k in ("optimistic", "expected", "conservative")}
     else:
         projection = _tf.project(remaining, pace, pace_sd, months_cap=TIMELINE_MONTHS_CAP)
+    # Phase 3 follow-up: a cap date driven by a near-zero MEASURED pace is not a forecast -> no date
+    too_slow = remaining > 0 and not stalled and _tf.beyond_cap(projection, measured_w)
+    if too_slow:
+        projection = {k: _tf._window(None, TIMELINE_MONTHS_CAP)
+                      for k in ("optimistic", "expected", "conservative")}
     expected_gain = pace
 
     result = {
@@ -297,12 +302,15 @@ def estimate(business_id: int, quiet: bool = False) -> dict:
             "competitor activity can shift the timeline."
         ),
     }
-    result["on_track"] = not stalled and not thr.get("slip_weeks")
+    result["on_track"] = not stalled and not too_slow and not thr.get("slip_weeks")
     if remaining <= 0:
         result["status"] = "Target already met -- focus shifts to holding/defending the position."
     elif stalled:
         result["status"] = ("Not on track: your measured score has been flat or falling across "
                             "your audits, so no date can be given until it starts rising again.")
+    elif too_slow:
+        result["status"] = (f"Not on track: at your measured pace this goal is more than "
+                            f"{int(TIMELINE_MONTHS_CAP)} months away, so no date is shown.")
     elif projection["expected"].get("open_ended"):
         result["on_track"] = False
         result["status"] = ("No date yet: your audits so far move in different directions, so the "
