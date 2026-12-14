@@ -104,7 +104,8 @@ def test_gap_system_gated():
     nonlocal_ = a._gap_system("", has_local_presence=False)
     for leak in ("income/compensation disclosure", "scam/pyramid scheme/mlm"):
         assert leak not in gen.lower(), f"generic gap system leaked {leak!r}"
-    assert "income/compensation disclosure" in fin.lower()
+    # Phase 4 (owner 2026-12-14): no income-disclosure content; the finance module keeps licensing proof
+    assert "licensing/regulatory proof" in fin.lower() and "income/compensation disclosure" not in fin.lower()
     assert "no local" in nonlocal_.lower() and "no local" not in gen.lower()
     assert a.GAP_SYSTEM == a._gap_system()
 
