@@ -310,7 +310,8 @@ def latest(business_id: int, limit: int = 50) -> dict:
             "avg_performance": round(sum(perf) / len(perf)) if perf else None,
             "avg_seo": round(sum(seo) / len(seo)) if seo else None,
             "cwv_failing": [p["url"] for p in ours if p["cwv_pass"] is False],
-            "slow_pages": [p["url"] for p in ours if (p["performance"] or 100) < 50]}
+            "slow_pages": [p["url"] for p in ours
+                           if p["performance"] is not None and p["performance"] < 50]}
 
 
 def technical_gaps(business_id: int) -> list[dict]:
@@ -324,11 +325,12 @@ def technical_gaps(business_id: int) -> list[dict]:
         if not p["is_our_content"]:
             continue
         reasons = []
-        if (p["performance"] or 100) < 50:
+        # `is not None`, not `or 100`: a Lighthouse score of 0 is the SLOWEST page, not missing data
+        if p["performance"] is not None and p["performance"] < 50:
             reasons.append(f"performance {p['performance']}/100 (slow)")
         if p["cwv_pass"] is False:
             reasons.append("fails Core Web Vitals (field data)")
-        if (p["seo"] or 100) < 90:
+        if p["seo"] is not None and p["seo"] < 90:
             reasons.append(f"Lighthouse SEO {p['seo']}/100")
         if (p["lcp_ms"] or 0) > 2500:
             reasons.append(f"LCP {round((p['lcp_ms'] or 0)/1000,1)}s (>2.5s)")

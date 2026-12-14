@@ -35,8 +35,10 @@ def _biz(conn):
 
 def _draft(conn, bid, wo_id=None, asset_type="faq"):
     return conn.execute(
-        "INSERT INTO content_drafts (business_id, work_order_id, asset_type, title, body, status) "
-        "VALUES (%s,%s,%s,'A draft','body','pending_review') RETURNING id",
+        # compliance_pass=true: approve() refuses an UNSCREENED draft without a principal's
+        # override_reason (regulated-content gate), so the fixture models a screened draft.
+        "INSERT INTO content_drafts (business_id, work_order_id, asset_type, title, body, status, compliance_pass) "
+        "VALUES (%s,%s,%s,'A draft','body','pending_review',true) RETURNING id",
         (bid, wo_id, asset_type),
     ).fetchone()["id"]
 
@@ -122,6 +124,9 @@ def test_edit_draft_endpoint(fresh_schema):
         # nothing to change -> 409
         assert c.patch(f"/businesses/{bid}/content-drafts/{d}", headers=eh, json={}).status_code == 409
         # once approved, editing is rejected (409) and the body is unchanged
-        assert c.post(f"/businesses/{bid}/content-drafts/{d}/approve", headers=eh).status_code == 200
+        # an edit re-screens the draft back to UNSCREENED (update_draft), so approving it now
+        # needs a principal's sign-off reason
+        assert c.post(f"/businesses/{bid}/content-drafts/{d}/approve", headers=eh,
+                      json={"override_reason": "principal reviewed the edit"}).status_code == 200
         assert c.patch(f"/businesses/{bid}/content-drafts/{d}", headers=eh, json={"body": "late"}).status_code == 409
         assert conn.execute("SELECT body FROM content_drafts WHERE id=%s", (d,)).fetchone()["body"] == "B2"

@@ -133,6 +133,11 @@ def test_nap_email_accepts_true_subdomain(monkeypatch):
     import sys
     monkeypatch.setitem(sys.modules, "rep_engine.review_requests", _RR)
     monkeypatch.setitem(sys.modules, "rep_engine.source_material", _SM)
+    # `from . import x` reads the package attribute first, so once another test has imported
+    # the real module the sys.modules patch alone is ignored (order-dependent flake). Patch both.
+    import rep_engine
+    monkeypatch.setattr(rep_engine, "review_requests", _RR, raising=False)
+    monkeypatch.setattr(rep_engine, "source_material", _SM, raising=False)
     out = cg._verified_nap(1, {"domain": "wcapital.com"})
     assert "hello@mail.wcapital.com" in out
 
