@@ -45,17 +45,43 @@ def terms_from(contested: Optional[str]) -> list[str]:
     return sorted(ts, key=len, reverse=True)
 
 
+# Suffixes whose STEM carries the same label: 'recruitment' -> recruit / recruits / recruiting /
+# recruiter; 'scamming' -> scam / scammer. Applied to single-word terms only.
+_STEM_SUFFIXES = ("ment", "ing", "ers", "er", "ed")
+# Built-in aliases for well-known labels (jargon that binds the same association).
+_ALIASES = {
+    "mlm": [r"multi[\s-]?level(?:[\s-]+marketing)?", r"network[\s-]+marketing", r"down[\s-]?lines?",
+            r"up[\s-]?lines?"],
+}
+# Doubt framing: once a business HAS a contested label, 'is it legit / legitimate?' content is the same
+# denial in other words (production 2026-12-14: 264 'legitimate/legitimacy' mentions in 75 drafts, many
+# 'Is X a Legitimate ... Company?'). Matched only when contested terms exist.
+_DOUBT = r"legit(?:imate|imately|imacy)?"
+
+
 def _pattern(terms: Iterable[str]) -> Optional[re.Pattern]:
     alts = []
+    terms = list(terms)
     for t in terms:
         esc = re.escape(t).replace(r"\ ", r"[\s-]+").replace(r"\-", r"[\s-]?")
         # plural / possessive tolerant: 'MLMs', 'scams', 'pyramid schemes'
         alts.append(esc + r"(?:e?s|'s)?")
-        if t.lower() == "mlm":
-            alts.append(r"multi[\s-]?level(?:[\s-]+marketing)?")
+        low = t.lower().strip()
+        if " " not in low:
+            for suf in _STEM_SUFFIXES:
+                if low.endswith(suf) and len(low) - len(suf) >= 4:
+                    alts.append(re.escape(low[: -len(suf)]) + r"\w*")
+                    break
+            else:
+                if len(low) >= 4 and low.isalpha():
+                    # real word forms only (scam -> scams / scammer / scammy / scammed), not 'Scamander'
+                    alts.append(re.escape(low) + r"(?:(?:\w)?(?:ers?|y|ing|ed))?")
+        alts.extend(_ALIASES.get(low, []))
     if not alts:
         return None
-    return re.compile(r"(?i)(?<![\w-])(?:%s)(?![\w-])" % "|".join(alts))
+    alts.append(_DOUBT)
+    # word boundaries on letters/digits only, so 'non-MLM' and 'recruitment-based' are caught too
+    return re.compile(r"(?i)(?<![^\W_])(?:%s)(?![^\W_])" % "|".join(alts))
 
 
 def policy_clause(terms: list[str]) -> str:
@@ -66,8 +92,10 @@ def policy_clause(terms: list[str]) -> str:
     return (
         " CONTESTED-LABEL POLICY (ABSOLUTE): never write any of these words or phrases, in any form, "
         f"anywhere (title, headings, body, FAQ, captions, alt text, schema): {quoted}. Do not deny, "
-        "rebut, compare to, define, quote, or hint at them, and do not answer a question that contains "
-        "them -- a denial still teaches search engines and AI to link the business with the label. "
+        "rebut, compare to, define, quote, or hint at them (or their word forms and jargon), and do not "
+        "answer a question that contains them -- a denial still teaches search engines and AI to link "
+        "the business with the label. Do not write about whether the business is 'legitimate' or "
+        "'legit' either: that is the same doubt in other words. "
         "Instead describe affirmatively and specifically what the business IS: its licensed services, "
         "parent company and credentials, its people, how it serves clients, its community work, and "
         "verifiable proof (reviews, registrations, third-party coverage). Make NO income, earnings or "
