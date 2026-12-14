@@ -160,6 +160,11 @@ def sync_plan(business_id: int) -> dict:
                 # backfill the worst-answer link (gap_specifics.source_query) onto a carried-forward
                 # task so the "fix the worst things" deep-link works on existing tasks too, not just
                 # freshly-created ones.
+                # Phase 4: carry the plan's root_cause onto the existing task (merge, never drop keys)
+                _rc = (w.get("gap_specifics") or {}).get("root_cause")
+                if _rc and (match.get("gap_specifics") or {}).get("root_cause") != _rc:
+                    conn.execute("UPDATE work_orders SET gap_specifics=COALESCE(gap_specifics,'{}'::jsonb) || %s::jsonb, "
+                                 "updated_at=now() WHERE id=%s", (json.dumps({"root_cause": _rc}), match["id"]))
                 src = (w.get("gap_specifics") or {}).get("source_query")
                 if src and not (match.get("gap_specifics") or {}).get("source_query"):
                     conn.execute("UPDATE work_orders SET gap_specifics=%s, updated_at=now() WHERE id=%s",
@@ -228,13 +233,39 @@ def sync_plan(business_id: int) -> dict:
             "RETURNING w.id",
             (business_id, max(0, revision - 2)),
         ).fetchall()
+        # Phase 4 (owner 2026-12-14): carried-forward tasks keep their ORIGINAL wording, so a task
+        # written before the contested-label rule still named the label (production: 7 of 364 active
+        # tasks). Clean every active, not-started task's title + instruction with the same guard the
+        # writers use -- code only, no AI. Done / in-progress tasks are left as the record.
+        cleaned = 0
+        try:
+            try:
+                from . import contested_guard as _cgd
+            except ImportError:  # pragma: no cover
+                import contested_guard as _cgd  # type: ignore
+            _b = conn.execute("SELECT contested_terms FROM businesses WHERE id=%s", (business_id,)).fetchone()
+            _terms = _cgd.terms_from((_b or {}).get("contested_terms"))
+            if _terms and _cgd.STRICT:
+                for r in conn.execute("SELECT id, title, instruction FROM work_orders WHERE business_id=%s "
+                                      "AND status='pending' AND NOT superseded", (business_id,)).fetchall():
+                    t, i = r["title"] or "", r["instruction"] or ""
+                    if not (_cgd.find(t, _terms, income=False) or _cgd.find(i, _terms)):
+                        continue
+                    t2 = _cgd.strip(t, _terms, income=False)[0] or t.split(":")[0] or "Owned content"
+                    i2 = _cgd.strip(i, _terms)[0]
+                    conn.execute("UPDATE work_orders SET title=%s, instruction=%s, updated_at=now() WHERE id=%s",
+                                 (t2, i2, r["id"]))
+                    cleaned += 1
+        except Exception as e:  # noqa: BLE001 -- cleanup must never break the sync
+            log.warning("sync-plan: contested cleanup skipped (%s)", e)
         conn.commit()
     carried_total = sum(carried.values())
     log.info("sync-plan rev %d: +%d new, carried %d (%d done/%d drafted/%d open), retired %d, "
              "revived %d, pruned %d", revision, created, carried_total, carried["done"],
              carried["drafted"], carried["open"], retired, revived, len(pruned))
     return {"revision": revision, "created": created, "carried_forward": carried_total,
-            "retired": retired, "revived": revived, "pruned": len(pruned), **carried}
+            "retired": retired, "revived": revived, "pruned": len(pruned), "contested_cleaned": cleaned,
+            **carried}
 
 
 # ----------------------------------------------------------------------------
