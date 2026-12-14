@@ -85,6 +85,21 @@ def compare(prev: dict[Cell, tuple[float, int]], cur: dict[Cell, tuple[float, in
     return out
 
 
+def is_branded(prompt: str, name: str) -> bool:
+    """A prompt is 'branded' when it names the business (case-insensitive)."""
+    n = (name or "").strip().lower()
+    return bool(n) and n in (prompt or "").lower()
+
+
+def branded_split(cells: dict[Cell, tuple[float, int]], name: str) -> dict:
+    """Phase 2.5: the score for searches that NAME the business vs searches that don't (category /
+    'best X near me' / price / complaints). Blending them hides an invisible-in-category business
+    behind good branded answers. Each side gets its own run_stats (score, ci, counts)."""
+    b = {c: v for c, v in cells.items() if is_branded(c[0], name)}
+    u = {c: v for c, v in cells.items() if not is_branded(c[0], name)}
+    return {"branded": run_stats(b), "unbranded": run_stats(u)}
+
+
 def prompt_set_hash(prompts: Iterable[str]) -> str:
     """Stable short hash of the question set (order-insensitive)."""
     h = hashlib.sha256("\n".join(sorted({(p or "").strip() for p in prompts})).encode())

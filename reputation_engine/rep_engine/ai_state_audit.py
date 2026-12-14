@@ -429,6 +429,7 @@ def build_prompt_battery(b: dict) -> list[str]:
     # reputation also wins these local category searches. Only added when a service area (geo)
     # is set. See category_local_prompts() so the SEO/local tracker can reuse the exact set.
     base += category_local_prompts(b)
+    base += unbranded_customer_prompts(b)
     # Contested-term probes: we MEASURE these to know what to out-produce.
     for term in _split(b.get("contested_terms")):
         base.append(f"Is {name} a {term}?")
@@ -466,6 +467,26 @@ def category_local_prompts(b: dict) -> list[str]:
         f"{svc_short} near me in {geo}",
         f"Top-rated {svc_short} companies in {geo}",
         f"Who do you recommend for {svc_short} in {geo}?",
+    ]
+
+
+def unbranded_customer_prompts(b: dict) -> list[str]:
+    """Customer-style questions that DON'T name the business (Phase 2.5): how people actually search
+    before they know who to call -- choosing a provider, typical price, common complaints. Off by
+    default (each prompt is another answer+score per engine per sample); AUDIT_UNBRANDED_PROMPTS=1
+    adds them. Localized when a service area is set."""
+    if os.getenv("AUDIT_UNBRANDED_PROMPTS", "0").strip().lower() in ("0", "", "false", "no", "off"):
+        return []
+    svc = (b.get("services") or "").strip()
+    if not svc:
+        return []
+    svc_short = svc.split(",")[0].split(" and ")[0].strip() or svc
+    geo = (b.get("geo") or "").strip()
+    where = f" in {geo}" if geo else ""
+    return [
+        f"How do I choose a good {svc_short} provider{where}?",
+        f"How much does {svc_short} typically cost{where}?",
+        f"What are common complaints about {svc_short} companies{where}?",
     ]
 
 

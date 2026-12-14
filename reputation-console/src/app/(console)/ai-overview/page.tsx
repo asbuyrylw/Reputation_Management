@@ -91,7 +91,7 @@ export default function AiOverviewPage() {
 
   const s = data.series;
   const latest = s[s.length - 1];
-  const { score, deltaVsLast, ci: scoreCi, change: scoreChange, setupChanges } = dashboardScore(s);
+  const { score, deltaVsLast, ci: scoreCi, change: scoreChange, setupChanges, branded, unbranded } = dashboardScore(s);
   const goalScore = repScore((timeline as Json | undefined)?.dominance_target as number);
   const aiExp = ((timeline as Json | undefined)?.projection as Json | undefined)?.expected as Json | undefined;
   const aiDate = aiExp?.target_date as string | undefined;
@@ -137,7 +137,7 @@ export default function AiOverviewPage() {
         <div className="space-y-2">
           {/* HERO flipped — score (big) beside "what it means" */}
           <section className="mb-5 grid grid-cols-1 gap-5 lg:grid-cols-[1.5fr_1fr]">
-            <ScorePanel score={score} delta={deltaVsLast} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} ci={scoreCi} change={scoreChange} setupChanges={setupChanges} />
+            <ScorePanel score={score} delta={deltaVsLast} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} ci={scoreCi} change={scoreChange} setupChanges={setupChanges} branded={branded} unbranded={unbranded} />
             <WhatItMeans challenge={data.challenge} />
           </section>
 

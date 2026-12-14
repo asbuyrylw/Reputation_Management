@@ -180,3 +180,25 @@ def test_awareness_pct_ignores_unknown_and_neutral_known_answer_stays_50():
     unknown = dict(known_neutral, awareness=None)
     out = ns._score_rows([known_neutral, known_neutral, unknown])
     assert out["score"] == 50.0 and out["awareness_pct"] == 100.0 and out["unaware_pct"] == 0.0
+
+
+# --- Phase 2.5: searches that name the business vs searches that don't ------------------------
+def test_branded_split_separates_named_and_category_searches():
+    cells = {("Is Acme legit?", "e"): (0.6, 2), ("What do reviews say about ACME?", "e"): (0.4, 2),
+             ("Best plumber in Dayton", "e"): (-0.3, 2), ("Plumber near me in Dayton", "e"): (-0.3, 2)}
+    out = ss.branded_split(cells, "Acme")
+    assert out["branded"]["score"] == 75 and out["branded"]["n_cells"] == 2
+    assert out["unbranded"]["score"] == 35 and out["unbranded"]["n_cells"] == 2
+    assert ss.branded_split(cells, "")["branded"]["n_cells"] == 0   # no name -> nothing is branded
+
+
+def test_unbranded_customer_prompts_gated_and_never_name_the_business(monkeypatch):
+    from rep_engine import ai_state_audit as m
+    b = {"name": "Acme Plumbing", "services": "plumbing, drain cleaning", "geo": "Dayton OH"}
+    monkeypatch.delenv("AUDIT_UNBRANDED_PROMPTS", raising=False)
+    assert m.unbranded_customer_prompts(b) == []          # off by default (costs more per audit)
+    monkeypatch.setenv("AUDIT_UNBRANDED_PROMPTS", "1")
+    ps = m.unbranded_customer_prompts(b)
+    assert len(ps) == 3 and all("Acme" not in p and "in Dayton OH" in p and "plumbing" in p for p in ps)
+    assert m.unbranded_customer_prompts({"name": "X", "services": ""}) == []
+    assert "in " not in m.unbranded_customer_prompts({"name": "X", "services": "tax prep"})[1]

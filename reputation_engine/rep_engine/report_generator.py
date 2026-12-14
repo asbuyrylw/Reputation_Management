@@ -60,6 +60,8 @@ def _run_series(conn, business_id: int) -> list:
     ).fetchall()
     series = []
     prev_cells, prev_fp = None, None
+    _b = conn.execute("SELECT name FROM businesses WHERE id=%s", (business_id,)).fetchone()
+    biz_name = (_b or {}).get("name") or ""
     for r in runs:
         # goal_alignment EXCLUDES wrong-entity answers (entity_confusion) -- a name-colliding tenant's
         # "someone else" answers must not dilute the headline reputation score, matching the exclusion
@@ -81,6 +83,7 @@ def _run_series(conn, business_id: int) -> list:
             "contested_rate": float(m["contested"]) if m["contested"] is not None else None,
             "owned_rate": float(m["owned"]) if m["owned"] is not None else None,
             "score_ci": _ss.run_stats(cells)["ci"],
+            **_ss.branded_split(cells, biz_name),
             "n_cells": len(cells),
             "engines": fp.get("engines") or [],
             "change": _ss.compare(prev_cells, cells) if prev_cells is not None else None,

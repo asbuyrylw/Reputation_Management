@@ -49,6 +49,14 @@ export interface DashboardScore {
   ci: number | null; // ± points: the noise range on the latest score
   change: ScoreChangeLite | null; // like-for-like verdict vs the previous audit
   setupChanges: string[]; // engines/models/grader/question set that changed since the last audit
+  branded: SubScoreLite | null; // searches that name the business
+  unbranded: SubScoreLite | null; // searches that don't
+}
+
+export interface SubScoreLite {
+  score: number | null;
+  ci: number | null;
+  n_cells: number;
 }
 
 type SeriesLike = {
@@ -56,6 +64,8 @@ type SeriesLike = {
   score_ci?: number | null;
   change?: ScoreChangeLite | null;
   setup_changes?: string[];
+  branded?: SubScoreLite;
+  unbranded?: SubScoreLite;
 };
 
 // One plain-language line for the latest change: real move, within noise, or not comparable.
@@ -84,5 +94,7 @@ export function dashboardScore(series: SeriesLike[] | null | undefined): Dashboa
     ci: s[lastIdx]?.score_ci ?? null,
     change: s[lastIdx]?.change ?? null,
     setupChanges: s[lastIdx]?.setup_changes ?? [],
+    branded: s[lastIdx]?.branded ?? null,
+    unbranded: s[lastIdx]?.unbranded ?? null,
   };
 }

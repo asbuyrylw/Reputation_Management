@@ -613,6 +613,15 @@ export interface SeriesPoint {
   engines?: string[];
   change?: ScoreChange | null;
   setup_changes?: string[]; // what differs from the previous audit's setup
+  branded?: SubScore; // searches that name the business
+  unbranded?: SubScore; // category / near-me searches that don't
+}
+
+export interface SubScore {
+  score: number | null;
+  ci: number | null;
+  n_cells: number;
+  n_answers: number;
 }
 
 export interface AuditRun {
