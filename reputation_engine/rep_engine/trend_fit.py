@@ -113,6 +113,15 @@ def confidence(pace: float, sd: float, measured_weight: float, n_points: int) ->
     return "low"
 
 
+def beyond_cap(projection: dict, measured_weight: float) -> bool:
+    """True when the expected date exists only because of the months cap AND the business's own
+    measurements drive the estimate. Then the cap date is not a forecast: at the measured pace the
+    goal is further away than we will date. (With mostly-assumed pace, the capped date stays and is
+    labelled 'or later'.)"""
+    exp = projection.get("expected") or {}
+    return bool(exp.get("capped")) and not exp.get("open_ended") and measured_weight >= 0.5
+
+
 def project(remaining: float, pace: float, sd: float, *, months_cap: float) -> dict:
     """Months to close `remaining` at the expected pace and at the ends of the 80% range.
     A window whose pace is <= 0 has no date (months None, open_ended True)."""

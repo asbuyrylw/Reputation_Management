@@ -198,6 +198,11 @@ def estimate(business_id: int, quiet: bool = False, persist: bool = False) -> di
                       for k in ("optimistic", "expected", "conservative")}
     else:
         projection = _tf.project(remaining, monthly_gain, pace_sd, months_cap=LOCAL_SEO_MONTHS_CAP)
+    # Phase 3 follow-up: a cap date driven by a near-zero MEASURED pace is not a forecast -> no date
+    too_slow = remaining > 0 and not stalled and _tf.beyond_cap(projection, measured_w)
+    if too_slow:
+        projection = {k: _tf._window(None, LOCAL_SEO_MONTHS_CAP)
+                      for k in ("optimistic", "expected", "conservative")}
 
     result = {
         "business": latest.get("business"),
@@ -216,12 +221,15 @@ def estimate(business_id: int, quiet: bool = False, persist: bool = False) -> di
         "projection": projection,
         "disclaimer": _DISCLAIMER,
     }
-    result["on_track"] = not stalled
+    result["on_track"] = not stalled and not too_slow
     if remaining <= 0:
         result["status"] = "Already on page 1 for most local searches -- focus on holding the position."
     elif stalled:
         result["status"] = ("Not on track: your local rankings have been flat or falling across your "
                             "checks, so no date can be given until they start rising again.")
+    elif too_slow:
+        result["status"] = (f"Not on track: at your measured local-rank pace, page 1 is more than "
+                            f"{int(LOCAL_SEO_MONTHS_CAP)} months away, so no date is shown.")
     elif projection["expected"].get("open_ended"):
         result["on_track"] = False
         result["status"] = ("No date yet: your rank checks so far move in different directions, so "

@@ -323,7 +323,7 @@ export default function DashboardPage() {
           <TwoFronts ai={aiFront} seo={seoFront} />
 
           {/* v2 — your two goals: AI reputation + local page-1. */}
-          <TwoGoals score={score} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} localGoal={localGoal} aiOffTrack={!aiOnTrack} aiStatus={aiStatus} aiStart={aiStart} />
+          <TwoGoals score={score} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} localGoal={localGoal} aiOffTrack={!aiOnTrack} aiStatus={aiStatus} aiStart={aiStart} aiCapped={aiExp?.capped === true} />
 
           {/* Primary-challenge diagnosis: is this an awareness gap (faster to fill) or an entrenched
               negative narrative (slower to crowd out)? Explains the score before the plan prescribes. */}

@@ -57,7 +57,7 @@ function SeoGoalCard({ goal, gscConnected }: { goal?: LocalSeoGoal; gscConnected
   return (
     <Card className="flex flex-col">
       <div className="eyebrow mb-3">Goal · get to page 1 of Google</div>
-      <div className="font-display text-[28px] font-semibold tracking-[-0.02em] text-ink">{exp?.target_date ? fmtDate(exp.target_date) : "No date yet"}</div>
+      <div className="font-display text-[28px] font-semibold tracking-[-0.02em] text-ink">{exp?.target_date ? `${fmtDate(exp.target_date)}${exp.capped ? " or later" : ""}` : "No date yet"}</div>
       <p className="mt-1 text-[13.5px] text-ink-3">{exp?.months ? `~${exp.months} months` : goal?.status ?? "Projection pending"}{exp?.months ? ` to rank on page 1 for ${targetPct}% of your local searches.` : ""}</p>
       <div className="my-4">
         <div className="mb-1.5 flex justify-between font-mono text-[12px]"><span className="text-ink-4">now · {now}% on page 1</span><span className="font-semibold text-indigo-strong">target {targetPct}%</span></div>
