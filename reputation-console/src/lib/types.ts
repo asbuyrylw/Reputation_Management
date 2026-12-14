@@ -1029,18 +1029,23 @@ export interface NarrativePoint {
   score: number; // 0-100 narrative dominance
   desired_pct: number; // share of answers carrying the desired narrative
   contested_pct: number; // share carrying the contested narrative
+  unaware_pct?: number | null; // share where the AI has never heard of the business (counts as 35, like the headline)
+  awareness_pct?: number | null; // share showing correct knowledge of THIS business
 }
 export interface NarrativeEngineDetail {
   score: number;
   desired: number;
   contested: number;
   neutral: number;
+  unaware?: number;
 }
 export interface NarrativeDetail {
   score: number;
   desired_pct: number;
   contested_pct: number;
   neutral_pct: number;
+  unaware_pct?: number | null;
+  awareness_pct?: number | null;
   by_engine: Record<string, NarrativeEngineDetail>;
 }
 export interface NarrativeScore {

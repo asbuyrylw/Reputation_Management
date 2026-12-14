@@ -28,16 +28,21 @@ from collections import defaultdict
 
 try:
     from .db import db
-    from .answer_flags import is_wrong_entity, CONTESTED_GA as _CONTESTED_GA
+    from .answer_flags import is_wrong_entity, CONTESTED_GA as _CONTESTED_GA, UNAWARE_GA
 except ImportError:  # pragma: no cover
     from db import db  # type: ignore
-    from answer_flags import is_wrong_entity, CONTESTED_GA as _CONTESTED_GA  # type: ignore
+    from answer_flags import is_wrong_entity, CONTESTED_GA as _CONTESTED_GA, UNAWARE_GA  # type: ignore
 
 log = logging.getLogger("narrative_score")
 
 _DESIRED_GA = 0.15      # goal_alignment above this = the desired narrative clearly leads
 # _CONTESTED_GA (at/below this with a contested frame = the contested narrative dominates) is the
 # SHARED answer_flags.CONTESTED_GA, so this score and the challenge profile classify negativity alike.
+
+
+# Per-answer weight on the -1..+1 axis: desired leads (+1), contested dominates (-1), an awareness
+# gap is the shared UNAWARE_GA (about 35/100, as the headline grader scores it), neutral is 0.
+_WEIGHT = {"desired": 1.0, "contested": -1.0, "neutral": 0.0, "unaware": UNAWARE_GA}
 
 
 def _classify(a: dict) -> str:
@@ -50,7 +55,13 @@ def _classify(a: dict) -> str:
         return "contested"
     if ga >= _DESIRED_GA or (owned and not contested and sentiment in ("positive", "neutral")):
         return "desired"
+    if a.get("awareness") is False:
+        return "unaware"   # the AI doesn't know the business: a void to fill, scored like the headline
     return "neutral"
+
+
+def _score_of(counts, total: int) -> float:
+    return round(100.0 * (sum(_WEIGHT[c] * n for c, n in counts.items()) + total) / (2 * total), 1)
 
 
 def _score_rows(rows: list[dict]) -> dict:
@@ -68,20 +79,28 @@ def _score_rows(rows: list[dict]) -> dict:
         c = _classify(a)
         counts[c] += 1
         per_engine[a.get("engine") or "?"][c] += 1
-    desired, contested, neutral = counts["desired"], counts["contested"], counts["neutral"]
-    score = round(100.0 * (desired - contested + total) / (2 * total), 1)
+    desired, contested, neutral, unaware = (counts["desired"], counts["contested"],
+                                            counts["neutral"], counts["unaware"])
+    score = _score_of(counts, total)
     by_engine = {}
     for eng, ec in per_engine.items():
         et = sum(ec.values())
         by_engine[eng] = {
-            "score": round(100.0 * (ec["desired"] - ec["contested"] + et) / (2 * et), 1) if et else None,
+            "score": _score_of(ec, et) if et else None,
             "desired": ec["desired"], "contested": ec["contested"], "neutral": ec["neutral"],
+            "unaware": ec["unaware"],
         }
+    # Awareness as its own number: share of answers (where the grader could tell) that show
+    # correct, specific knowledge of THIS business. NULL awareness (unknown) is left out.
+    known = [a for a in rows if a.get("awareness") is not None]
+    awareness_pct = round(100.0 * sum(1 for a in known if a["awareness"]) / len(known), 1) if known else None
     return {
         "score": score,
         "desired_pct": round(100.0 * desired / total, 1),
         "contested_pct": round(100.0 * contested / total, 1),
         "neutral_pct": round(100.0 * neutral / total, 1),
+        "unaware_pct": round(100.0 * unaware / total, 1),
+        "awareness_pct": awareness_pct,
         "n_answers": total, "by_engine": by_engine,
     }
 
@@ -99,7 +118,8 @@ def compute(business_id: int, run_id: int | None = None, persist: bool = True, q
                 return {"run_id": None, "score": None, "n_answers": 0}
             run_id = r["id"]
         rows = conn.execute(
-            "SELECT engine, sentiment, goal_alignment, mentions_contested, surfaces_owned, entity_confusion "
+            "SELECT engine, sentiment, goal_alignment, mentions_contested, surfaces_owned, entity_confusion, "
+            "awareness "
             "FROM answers WHERE run_id=%s AND NOT COALESCE(failed,false)", (run_id,),
         ).fetchall()
         out = _score_rows([dict(r) for r in rows])
@@ -111,14 +131,17 @@ def compute(business_id: int, run_id: int | None = None, persist: bool = True, q
         if persist and out["score"] is not None and not _is_fast:
             conn.execute(
                 """INSERT INTO narrative_scores
-                   (business_id, run_id, score, desired_pct, contested_pct, neutral_pct, n_answers, by_engine)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                   (business_id, run_id, score, desired_pct, contested_pct, neutral_pct, unaware_pct,
+                    awareness_pct, n_answers, by_engine)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                    ON CONFLICT (business_id, run_id) DO UPDATE SET
                      score=EXCLUDED.score, desired_pct=EXCLUDED.desired_pct,
                      contested_pct=EXCLUDED.contested_pct, neutral_pct=EXCLUDED.neutral_pct,
+                     unaware_pct=EXCLUDED.unaware_pct, awareness_pct=EXCLUDED.awareness_pct,
                      n_answers=EXCLUDED.n_answers, by_engine=EXCLUDED.by_engine, computed_at=now()""",
                 (business_id, run_id, out["score"], out["desired_pct"], out["contested_pct"],
-                 out["neutral_pct"], out["n_answers"], json.dumps(out["by_engine"])),
+                 out["neutral_pct"], out["unaware_pct"], out["awareness_pct"], out["n_answers"],
+                 json.dumps(out["by_engine"])),
             )
             conn.commit()
     if not quiet:
@@ -131,13 +154,16 @@ def trend(business_id: int) -> dict:
     with db() as conn:
         rows = conn.execute(
             "SELECT ns.run_id, ns.score, ns.desired_pct, ns.contested_pct, ns.neutral_pct, "
+            "ns.unaware_pct, ns.awareness_pct, "
             "to_char(r.finished_at,'YYYY-MM-DD') AS date "
             "FROM narrative_scores ns LEFT JOIN audit_runs r ON r.id=ns.run_id "
             "WHERE ns.business_id=%s ORDER BY ns.run_id", (business_id,),
         ).fetchall()
     series = [{"run_id": r["run_id"], "date": r["date"], "score": float(r["score"]) if r["score"] is not None else None,
                "desired_pct": float(r["desired_pct"]) if r["desired_pct"] is not None else None,
-               "contested_pct": float(r["contested_pct"]) if r["contested_pct"] is not None else None}
+               "contested_pct": float(r["contested_pct"]) if r["contested_pct"] is not None else None,
+               "unaware_pct": float(r["unaware_pct"]) if r["unaware_pct"] is not None else None,
+               "awareness_pct": float(r["awareness_pct"]) if r["awareness_pct"] is not None else None}
               for r in rows]
     latest = series[-1] if series else None
     delta = None

@@ -16,7 +16,12 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS fingerprint JSONB")
+    # Phase 2.4: "never heard of you" is its own class, and awareness its own number
+    op.execute("ALTER TABLE narrative_scores ADD COLUMN IF NOT EXISTS unaware_pct NUMERIC")
+    op.execute("ALTER TABLE narrative_scores ADD COLUMN IF NOT EXISTS awareness_pct NUMERIC")
 
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE narrative_scores DROP COLUMN IF EXISTS awareness_pct")
+    op.execute("ALTER TABLE narrative_scores DROP COLUMN IF EXISTS unaware_pct")
     op.execute("ALTER TABLE audit_runs DROP COLUMN IF EXISTS fingerprint")
