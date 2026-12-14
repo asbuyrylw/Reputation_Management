@@ -69,6 +69,12 @@ BOTS: dict[str, tuple[str, str]] = {
     "Applebot-Extended": ("training", ""),     # robots.txt token only
 }
 
+# Crawlers the CDN verifies by the operator's IP ranges (reverse DNS): a request that merely CLAIMS to be
+# them from our network is refused as a spoof (production 2026-12-14: Cloudflare 403'd "Googlebot" and
+# "Bingbot" from Railway while the real ones crawl fine). A user-agent probe proves nothing for these, so
+# they are judged by robots.txt only (Google's real fetch status comes from Search Console).
+_IP_VERIFIED = {"Googlebot", "Bingbot"}
+
 _META_NOINDEX = re.compile(r"<meta[^>]+name=[\"']?(?:robots|googlebot)[\"']?[^>]*content=[\"'][^\"']*noindex", re.I)
 _CANONICAL = re.compile(r"<link[^>]+rel=[\"']?canonical[\"']?[^>]*href=[\"']([^\"']+)[\"']", re.I)
 _CANONICAL_REV = re.compile(r"<link[^>]+href=[\"']([^\"']+)[\"'][^>]*rel=[\"']?canonical", re.I)
@@ -142,13 +148,12 @@ def check_site(domain: str, page_paths: Optional[list[str]] = None) -> dict:
     browser = _get(root + "/", body=False)
     waf = {}
     for bot, (_kind, ua) in BOTS.items():
-        if not ua:
+        if not ua or bot in _IP_VERIFIED:
             continue
         r = _get(root + "/", ua, body=False)
         waf[bot] = r.get("status")
     llms = _get(root + "/llms.txt", body=False).get("status")
-    sitemap = _get(root + "/sitemap.xml", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
-                   body=False).get("status")
+    sitemap = _get(root + "/sitemap.xml", body=False).get("status")   # as a browser: a fake Googlebot is refused
     bots = {}
     for bot, (kind, _ua) in BOTS.items():
         a = access[bot]

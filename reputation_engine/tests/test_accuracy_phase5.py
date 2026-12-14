@@ -150,3 +150,16 @@ def test_checker_blocked_by_cdn_is_inconclusive_not_a_dead_page(monkeypatch):
     assert not any(p["severity"] in ("high", "medium", "low") for p in summ["problems"])
     assert set(summ["training_bots_blocked"]) >= {"GPTBot", "ClaudeBot"}          # robots.txt still valid
     assert summ["search_bots_blocked"] == []                                      # no false firewall blocks
+
+
+def test_ip_verified_crawlers_are_not_judged_by_a_spoofed_user_agent(monkeypatch):
+    # production 2026-12-14: Cloudflare refuses a fake "Googlebot"/"Bingbot" from our network
+    monkeypatch.setattr(ar, "_get", _fake_get({
+        ("https://x.com/robots.txt", "any"): (200, "", ROBOTS),
+        ("https://x.com/", "Googlebot"): (403,),
+        ("https://x.com/", "bingbot"): (403,),
+    }))
+    s = ar.check_site("x.com")
+    assert s["bots"]["Googlebot"]["firewall_status"] is None and s["bots"]["Googlebot"]["reachable"]
+    assert s["bots"]["Bingbot"]["reachable"]
+    assert ar.summarize(s, [])["search_bots_blocked"] == []
