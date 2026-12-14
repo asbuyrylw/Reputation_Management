@@ -1820,7 +1820,7 @@ _GAP_SYSTEM_BASE = (
     "coverage (object: for EACH of these keys -- technical_seo, schema_structured_data, "
     "image_quality_alt, content_depth_topical, internal_linking, backlinks_indexing, "
     "local_gbp_nap, reviews, ai_answer_defense, awareness_recognition, entity_disambiguation, "
-    "search_traffic_outcomes -- return "
+    "search_traffic_outcomes, third_party_corroboration, eeat_authorship -- return "
     "{addressed: bool, note: string}; set addressed=true only if your plan above acts on that "
     "dimension, and when false give a one-line reason it is not needed THIS cycle. Never silently "
     "skip a dimension), "
@@ -1869,12 +1869,28 @@ _GAP_SYSTEM_BASE = (
     "-> add answer-first intros; low avg_question_coverage -> add FAQ blocks for the unanswered "
     "questions; few pages_with_freshness_date -> add visible update dates; low avg_title_alignment -> "
     "retitle pages to the target question; low_readiness_pages -> prioritize those for optimization. "
-    "Do NOT propose content whose topic is a CONTESTED term itself (e.g. a page whose title IS the "
-    "contested accusation) -- a naive keyword page REINFORCES the negative association. "
-    "Where a contested frame is the problem, the right asset is a LEGITIMACY / TRANSPARENCY / "
-    "third-party-CORROBORATION asset (e.g. independent reviews/ratings, transparent credentials, "
-    "verifiable customer proof) that answers the concern factually, plus disambiguation/identity "
-    "content where the engines confuse the business with a different same-named entity. "
+    "CONTESTED LABELS (ABSOLUTE): never propose owned content that names, denies, rebuts, defines, "
+    "compares to or answers a contested term -- not in a title, not in the body, not as an FAQ. A "
+    "denial still binds the label to the brand for search engines and AI (verified for this product: "
+    "'we are not X' content made rankings and AI labeling worse). Weak queries that contain a contested "
+    "term are MEASURED, never targeted: their 'fix' names the AFFIRMATIVE signals that displace the "
+    "label, and 'addressed_by' points to an affirmative item, never a page about the label. The "
+    "signals Google and AI answer engines actually rank and cite on, which the plan must build: "
+    "(a) ENTITY facts -- consistent name/address/phone, Organization schema with sameAs to the parent "
+    "company, regulator/registry listings and the Google Business Profile, Person schema for licensed "
+    "professionals; (b) THIRD-PARTY corroboration on the SAME kinds of domains that currently carry "
+    "the label (see 'root_cause': directories, registries, local press, review platforms, industry "
+    "associations) -- independent sources outrank owned claims; (c) REVIEWS -- volume, recency and "
+    "responses on the Google Business Profile and review sites; (d) E-E-A-T -- named, credentialed "
+    "authors and reviewers, real experience, verifiable proof; (e) TOPICAL AUTHORITY -- clusters on "
+    "the services the business actually provides; (f) pages that target brand + service + location "
+    "queries and answer them first. "
+    "ROOT CAUSE: when 'root_cause' is provided (the third-party sources that feed the adverse label "
+    "into AI answers and why they rank), every missing_owned_content, thin_corroboration, "
+    "local_seo_gaps, competitor_defense and site_technical_gaps item carries a 'root_cause' string "
+    "naming the specific finding it fixes (e.g. 'the most-cited source is a forum thread; no "
+    "independent profile corroborates the licensed services'), and thin_corroboration includes an "
+    "item for each influential source TYPE there. Items not tied to a root cause say 'general'. "
     "All actions must be honest reputation-building, not manipulation. JSON only."
 )
 
@@ -1892,10 +1908,10 @@ _GAP_NON_LOCAL_MODULE = (
 # Appended ONLY for a regulated-finance tenant: the finance-specific legitimacy/corroboration remedies
 # that would be nonsensical for a dentist or SaaS (licensing/regulatory proof, income disclosure).
 _GAP_FINANCE_REMEDY_MODULE = (
-    " For this regulated-finance business, legitimacy/corroboration assets may also include "
-    "licensing/regulatory proof (a general licensing statement + the relevant regulator), an honest "
-    "income/compensation disclosure, and regulated-affiliate disclosure -- alongside the universal "
-    "reviews/credentials/customer-proof remedies."
+    " For this regulated-finance business, corroboration assets may also include licensing/regulatory "
+    "proof (a general licensing statement + the relevant regulator listing) and the regulated-"
+    "affiliate relationship -- alongside the universal reviews/credentials/customer-proof remedies. "
+    "Plan NO income, earnings or compensation content of any kind."
 )
 
 
@@ -1931,7 +1947,8 @@ _GAP_CRITIC_BASE = (
     "specific grounded action and flip the dimension to addressed=true; (2) make every action "
     "reference the real metric it is grounded in; (3) re-rank priority_order by leverage (real "
     "impressions/impact first). Keep the same honest crowding-out rules (no contested-keyword "
-    "pages; legitimacy/corroboration assets for contested frames). If the draft is already "
+    "pages; never content that names or denies a contested label; affirmative entity / third-party "
+    "corroboration / review / E-E-A-T assets instead, each with its 'root_cause'). If the draft is already "
     "complete and grounded, return it unchanged. STRICT JSON only."
 )
 
@@ -1951,6 +1968,9 @@ _COVERAGE_DIMENSIONS = [
     "technical_seo", "schema_structured_data", "image_quality_alt", "content_depth_topical",
     "internal_linking", "backlinks_indexing", "local_gbp_nap", "reviews",
     "ai_answer_defense", "search_traffic_outcomes",
+    # Phase 4: two ranking factors Google + AI answer engines weigh heavily that the plan must cover
+    # on its own: independent third-party corroboration, and credentialed authorship (E-E-A-T).
+    "third_party_corroboration", "eeat_authorship",
     # Two-track diagnosis: the plan must also close an AWARENESS void (the engines don't recognize the
     # business at all) and disambiguate a confused ENTITY (answers about a same-named other). Without
     # these, the critic silently skips both fronts and the plan only ever attacks negatives.
@@ -2233,6 +2253,26 @@ def _prioritize_gap_answers(rows, cap: int) -> list:
     return [rows[i] for i in sorted(picked[:cap])]
 
 
+def _latest_root_cause(business_id: int) -> dict:
+    """The latest root_cause model for the business (agent_rootcause), fenced as untrusted data
+    because it is derived from third-party pages. {} when none exists. Fail-safe."""
+    try:
+        with db() as conn:
+            r = conn.execute("SELECT model FROM root_cause WHERE business_id=%s ORDER BY id DESC LIMIT 1",
+                             (business_id,)).fetchone()
+        m = (r or {}).get("model")
+        if isinstance(m, str):
+            m = json.loads(m)
+        if not isinstance(m, dict) or not m:
+            return {}
+        keep = {k: m.get(k) for k in ("summary", "primary_sources", "why_it_ranks",
+                                      "missing_owned_assets", "recommended_counters") if m.get(k)}
+        return {"fenced": _fence_untrusted(json.dumps(keep, default=str)[:6000])}
+    except Exception as e:  # noqa: BLE001 -- the root cause is an input, never a blocker
+        log.debug("gap model: root cause unavailable (%s)", e)
+        return {}
+
+
 def build_gap_model(business_id: int) -> dict:
     with db() as conn:
         b = conn.execute("SELECT * FROM businesses WHERE id=%s", (business_id,)).fetchone()
@@ -2428,6 +2468,9 @@ def build_gap_model(business_id: int) -> dict:
             "audience_lenses": audience_lenses,
             "social_presence": social_presence,
             "challenge_profile": challenge_profile,
+            # Phase 4: the root cause (which third-party sources feed the adverse label into AI
+            # answers, and why they rank) now drives the plan, not only the media briefs
+            "root_cause": _latest_root_cause(business_id),
         }, default=str)
         # Gap synthesis is a LARGE structured object over the whole answer set: use the mid
         # tier (Sonnet -- cheaper + no Opus-4.8 prose-before-JSON), a HIGH token cap so the

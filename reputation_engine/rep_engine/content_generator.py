@@ -48,11 +48,13 @@ try:
     from . import ai_state_audit as llm   # reuse the orchestrator LLM plumbing
     from . import textutils as _tu
     from . import grounding_coverage as _gc
+    from . import contested_guard as _cgd
     from .llm_schemas import ComplianceResult, EvalResult
 except ImportError:  # pragma: no cover
     import ai_state_audit as llm  # type: ignore
     import textutils as _tu  # type: ignore
     import grounding_coverage as _gc  # type: ignore
+    import contested_guard as _cgd  # type: ignore
     from llm_schemas import ComplianceResult, EvalResult  # type: ignore
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
@@ -791,7 +793,9 @@ def _gen_prompt(biz: dict, wo: dict, asset_type: str, grounding: Optional[dict] 
         f"Location / areas served: {geo}" if geo else "",
         f"Services: {svc}" if svc else "",
         f"Positioning goal (what AI + customers should understand): {goal}" if goal else "",
-        f"Narratives working against them (counter, don't repeat): {contested}" if contested else "",
+        # Phase 4 (owner 2026-12-14): never name the contested label, not even to counter it -- a denial
+        # still binds the brand to the label for search engines and AI. Affirmative content only.
+        _cgd.policy_clause(_cgd.terms_from(contested)).strip() if contested else "",
         "",
         "REAL FACTS FROM THE BUSINESS'S OWN WEBSITE (from our crawl) — ground your writing in "
         "these and do not contradict them:",
@@ -1153,15 +1157,18 @@ def _compliance(body: str, system: Optional[str] = None, *, is_reply: bool = Fal
 
 
 def draft_reply(system: str, payload: dict, *, max_tokens: int = 400,
-                fallback: Optional[str] = None) -> Optional[str]:
+                fallback: Optional[str] = None, contested: str = "") -> Optional[str]:
     """Shared fenced-LLM drafter for brand replies (GBP reviews + owned mentions).
 
     `payload` carries the reply context (the caller is responsible for `_fence_untrusted`-ing
     any externally-sourced fields -- author/title/body -- before passing them in). Returns the
     drafted reply text, or `fallback` if the model is unavailable/empty. The result is NOT
     compliance-screened here; the caller runs `_compliance(draft, is_reply=True)`."""
-    txt = llm.orchestrator_text(system, json.dumps(payload), max_tokens=max_tokens, tier="mid")
-    txt = (txt or "").strip()
+    terms = _cgd.terms_from(contested)
+    txt = llm.orchestrator_text(system + _cgd.policy_clause(terms), json.dumps(payload),
+                                max_tokens=max_tokens, tier="mid")
+    # Phase 4: a public reply must never repeat the label even when the review/mention uses it
+    txt = (_cgd.strip(txt or "", terms)[0] if _cgd.STRICT else (txt or "")).strip()
     return txt or fallback
 
 
@@ -2046,6 +2053,12 @@ def generate_for_wo(business_id: int, wo: dict, biz: dict,
     # schema-bound + the most-extractable answer locations); the later body prose still answers the
     # question. A prompt rule alone did not hold in testing.
     _contested = (biz.get("contested_terms") or "") if isinstance(biz, dict) else ""
+    # Phase 4: WHOLE-BODY enforcement first (one affirmative rewrite, then drop any sentence still
+    # carrying a contested term or an income claim). The heading/lead neutralizer below is the
+    # backstop for CONTESTED_TERMS_STRICT=0.
+    _cterms = _cgd.terms_from(_contested)
+    body, _contested_report = _cgd.enforce(
+        body, _cterms, rewrite=lambda t, fx: _revise(t, fx, bill=_bill))
     body = neutralize_contested(body, _contested)
     # De-generic pass: strip the safest formulaic AI-slop lead-ins deterministically ('In conclusion,',
     # 'It's important to note that', 'In today's fast-paced world,'). Buzzwords mid-sentence are left to
@@ -2072,6 +2085,11 @@ def generate_for_wo(business_id: int, wo: dict, biz: dict,
         # Topic-cluster internal linking: cross-link this piece to its pillar/spokes (added LAST so the
         # readability rewrite can't mangle the links). No-op unless the WO carries a `cluster` plan.
         body = _add_cluster_links(body, wo.get("cluster") if isinstance(wo, dict) else None)
+    # Phase 4 backstop: the readability / byline / link passes above can re-introduce a term; strip it
+    # (no second rewrite) so the stored body is clean.
+    body, _late_removed = _cgd.strip(body, _cterms)
+    if _late_removed:
+        _contested_report["sentences_removed"] = _contested_report.get("sentences_removed", 0) + _late_removed
     # Final compliance must describe the exact body that will be stored. Earlier compliance runs before
     # placeholder stripping, identity scrubs, freshness/byline insertion, readability rewrites, and links.
     # If any late mutation changed the body, re-screen here and optionally run one surgical autofix.
@@ -2133,6 +2151,8 @@ def generate_for_wo(business_id: int, wo: dict, biz: dict,
     # quality_notes carries the rubric eval + the SEO keyword-coverage scorecard (CI-3 UI reads it)
     # + the Wave-2 draft-quality scorers (on-page SEO, citation-readiness, fact-check).
     quality_notes = {**(evaluation or {}), "keyword_coverage": coverage}
+    if _contested_report.get("found"):
+        quality_notes["contested_guard"] = _contested_report
     _run_analysis = None   # set to the re-callable scorer below; None if scoring is unavailable
     try:
         from . import content_quality as _cq
@@ -2394,6 +2414,21 @@ def generate_for_wo(business_id: int, wo: dict, biz: dict,
     # Keep contested framing out of the stored TITLE too: it's the H1 + schema headline + the drafts
     # card label -- the single most-cited label. Body headings + lead were already neutralized above.
     topic = _neutralize_contested_title(topic, _contested)
+    # last line of defense before storage: later GEO / quality revisions may have re-added a term
+    body, _final_removed = _cgd.strip(body, _cterms)
+    if _final_removed:
+        _contested_report["found"] = _contested_report.get("found", 0) + _final_removed
+        _contested_report["sentences_removed"] = _contested_report.get("sentences_removed", 0) + _final_removed
+    if _cgd.STRICT and _cgd.find(topic, _cterms, income=False):
+        topic = _cgd.strip(topic, _cterms, income=False)[0] or (biz.get("name") if isinstance(biz, dict) else "") or topic
+    if _contested_report.get("found"):
+        # tell the reviewer the draft was cleaned, so they read those passages
+        highlighted = list(highlighted or []) + [{
+            "type": "contested_guard",
+            "note": (f"{_contested_report['found']} contested-term / income-claim mention(s) removed"
+                     + (" (rewritten affirmatively)" if _contested_report.get("rewritten") else "")
+                     + (f"; {_contested_report['sentences_removed']} sentence(s) dropped"
+                        if _contested_report.get("sentences_removed") else ""))}]
     # Title uniqueness: never surface two drafts with the identical title. A genuinely new piece that
     # collides gets the next ' (v2)'/'(v3)'; a byte-identical re-run keeps the base title (already
     # flagged needs_fix by the duplicate-body guard above).
@@ -2849,8 +2884,10 @@ def atomize_draft(business_id: int, draft_id: int, batch_id: Optional[int] = Non
     with db() as conn:
         d = conn.execute("SELECT id, work_order_id, title, body, target_query, batch_id FROM content_drafts "
                          "WHERE id=%s AND business_id=%s", (draft_id, business_id)).fetchone()
+        _brow = conn.execute("SELECT contested_terms FROM businesses WHERE id=%s", (business_id,)).fetchone()
     if not d:
         return {"ok": False, "error": "draft not found"}
+    _aterms = _cgd.terms_from((_brow or {}).get("contested_terms"))
     # Inherit the PARENT draft's batch when the caller didn't pass one (the /atomize endpoint doesn't),
     # so endpoint-atomized social posts join the same gap batch as their source -> counted in
     # content_impact/gap_completion + measured, matching the content_batch path (was batch_id=NULL).
@@ -2891,7 +2928,8 @@ def atomize_draft(business_id: int, draft_id: int, batch_id: Optional[int] = Non
         _per_platform = {_ch: max(1, min(8, round(max_posts * _w[_ch] / _tot))) for _ch in _channels}
     except Exception:  # noqa: BLE001
         _per_platform = max(1, min(6, round(max_posts / max(1, len(_channels)))))
-    res = llm.orchestrator_json(_atomize_system(_channels, per_platform=_per_platform), payload, tier="mid",
+    res = llm.orchestrator_json(_atomize_system(_channels, per_platform=_per_platform) + _cgd.policy_clause(_aterms),
+                                payload, tier="mid",
                                 bill={"business_id": business_id, "operation": "atomize"}) or {}
     atoms = res.get("atoms") if isinstance(res, dict) else None
     if not isinstance(atoms, list) or not atoms:
@@ -2903,6 +2941,9 @@ def atomize_draft(business_id: int, draft_id: int, batch_id: Optional[int] = Non
                 continue
             surface = str(a.get("surface") or "social").lower().strip()
             text = (a.get("text") or "").strip()
+            # Phase 4: a social post is too short to rewrite around a contested term -- drop the
+            # offending sentence(s); skip the post if nothing is left
+            text = _cgd.strip(text, _aterms)[0].strip() if _cgd.STRICT else text
             if not text:
                 continue
             label = _SURFACE_LABEL.get(surface, surface.title() or "Social")

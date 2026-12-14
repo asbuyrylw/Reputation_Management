@@ -411,6 +411,21 @@ def build_work_orders(gap: dict, business=None, strategy: Optional[dict] = None)
     biz = business or {}
     geo = (biz.get("geo") or "").strip() or "your local area"
     industry = (biz.get("industry") or "").strip() or "local-business"
+    # Phase 4: (1) every task carries the ROOT CAUSE it fixes -- the gap model now stamps a 'root_cause'
+    # on each item; index them by the item's key text so add() can attach it by source_query.
+    # (2) no task title / instruction carries the contested label (it becomes the writer's brief).
+    try:
+        from . import contested_guard as _cgd_w
+    except ImportError:  # pragma: no cover
+        import contested_guard as _cgd_w  # type: ignore
+    _wterms = _cgd_w.terms_from(biz.get("contested_terms"))
+    _rc_by_key: dict = {}
+    for _sec, _kf in (("missing_owned_content", "topic"), ("thin_corroboration", "claim"),
+                      ("local_seo_gaps", "query"), ("competitor_defense", "query"),
+                      ("site_technical_gaps", "issue")):
+        for _it in gap.get(_sec) or []:
+            if isinstance(_it, dict) and _it.get(_kf) and _it.get("root_cause"):
+                _rc_by_key[str(_it[_kf]).strip().lower()] = str(_it["root_cause"])[:300]
     # The tenant's profile content spread -- resolved the SAME way the batch (for_business) and strategist
     # do, INCLUDING any persisted strategy_profile.default_content_types override, so an uncovered moc/comp
     # gap emits the identical content-type SET on plan and batch even when an operator has customized it
@@ -485,9 +500,15 @@ def build_work_orders(gap: dict, business=None, strategy: Optional[dict] = None)
         # source_query links a task to the worst AI query/topic it fixes; campaign (optional) carries
         # the strategist's campaign linkage (id/role/topic/intent/publish_week) so the strategy view
         # can group a campaign's pillar + clusters into one tree and the calendar can drip them.
+        if _wterms and _cgd_w.STRICT:
+            title = _cgd_w.strip(title, _wterms, income=False)[0] or title.split(":")[0] or "Owned content"
+            instruction = _cgd_w.strip(instruction, _wterms)[0]
         specifics = {}
         if source_query:
             specifics["source_query"] = source_query
+            _rc = _rc_by_key.get(str(source_query).strip().lower())
+            if _rc:
+                specifics["root_cause"] = _rc
         if campaign:
             specifics.update(campaign)
         # Stamp the CANONICAL gap key (same scheme as content_batch.gaps_for_business: local:/moc:/comp:)

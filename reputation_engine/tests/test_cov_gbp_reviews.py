@@ -441,7 +441,7 @@ class FakeCG:
         self.draft_calls = []
         self.comp_calls = []
 
-    def draft_reply(self, system, payload, max_tokens=300, fallback=None):
+    def draft_reply(self, system, payload, max_tokens=300, fallback=None, **_k):   # **_k: new kwargs (contested=) must not break the fake
         self.draft_calls.append((system, payload, max_tokens, fallback))
         return self.draft
 
