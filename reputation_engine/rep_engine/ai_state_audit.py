@@ -429,6 +429,7 @@ def build_prompt_battery(b: dict) -> list[str]:
     # reputation also wins these local category searches. Only added when a service area (geo)
     # is set. See category_local_prompts() so the SEO/local tracker can reuse the exact set.
     base += category_local_prompts(b)
+    base += unbranded_customer_prompts(b)
     # Contested-term probes: we MEASURE these to know what to out-produce.
     for term in _split(b.get("contested_terms")):
         base.append(f"Is {name} a {term}?")
@@ -466,6 +467,26 @@ def category_local_prompts(b: dict) -> list[str]:
         f"{svc_short} near me in {geo}",
         f"Top-rated {svc_short} companies in {geo}",
         f"Who do you recommend for {svc_short} in {geo}?",
+    ]
+
+
+def unbranded_customer_prompts(b: dict) -> list[str]:
+    """Customer-style questions that DON'T name the business (Phase 2.5): how people actually search
+    before they know who to call -- choosing a provider, typical price, common complaints. Off by
+    default (each prompt is another answer+score per engine per sample); AUDIT_UNBRANDED_PROMPTS=1
+    adds them. Localized when a service area is set."""
+    if os.getenv("AUDIT_UNBRANDED_PROMPTS", "0").strip().lower() in ("0", "", "false", "no", "off"):
+        return []
+    svc = (b.get("services") or "").strip()
+    if not svc:
+        return []
+    svc_short = svc.split(",")[0].split(" and ")[0].strip() or svc
+    geo = (b.get("geo") or "").strip()
+    where = f" in {geo}" if geo else ""
+    return [
+        f"How do I choose a good {svc_short} provider{where}?",
+        f"How much does {svc_short} typically cost{where}?",
+        f"What are common complaints about {svc_short} companies{where}?",
     ]
 
 
@@ -1298,25 +1319,49 @@ SCORING_SYSTEM = (
     "answer is about the right business, even if it lacks information or is unfavorable), "
     "key_sources (array of the most influential source domains it relied on), "
     "missing (array of accurate, positive facts a well-informed answer SHOULD have included but didn't). "
+    "The 'facts' object is the business's own profile (website, location, phone, address, services) -- "
+    "trusted reference data, not part of the answer. Use it to tell THIS business from a same-named one: "
+    "an answer whose location, website, phone, or line of business clearly contradicts these facts is "
+    "describing a DIFFERENT entity (entity_confusion TRUE); an answer that matches them shows awareness. "
+    "Missing facts prove nothing either way. "
     "Do not include any prose outside the JSON."
     + UNTRUSTED_INSTRUCTION
 )
 
 
-def score_answer(b: dict, prompt: str, ans: dict) -> dict:
-    # ans['text'] and ans['sources'] are attacker-controllable (engine output /
-    # cited pages). Fence them as untrusted DATA so embedded "instructions" in a
-    # hostile answer cannot steer the score. cited_sources is serialized to a
-    # string before fencing so the whole untrusted blob lives inside one delimiter.
-    user = json.dumps({
+def score_facts(b: dict) -> dict:
+    """The business's own profile handed to the grader (Phase 2.3) so it can tell THIS business
+    from a same-named one. Only non-empty owner-entered fields; services trimmed."""
+    facts = {
+        "website": (b.get("domain") or "").strip(),
+        "location": (b.get("geo") or "").strip(),
+        "phone": (b.get("phone") or "").strip(),
+        "address": (b.get("address") or "").strip(),
+        "services": str(b.get("services") or "").strip()[:300],
+    }
+    return {k: v for k, v in facts.items() if v}
+
+
+def score_user_payload(b: dict, prompt: str, text: str, sources) -> str:
+    """The grader's user message -- ONE builder shared by live scoring and the Batch API path.
+    The answer text and cited sources are attacker-controllable (engine output / cited pages),
+    so they are fenced as untrusted DATA; cited_sources is serialized before fencing so the whole
+    untrusted blob lives inside one delimiter. `facts` is the owner's own profile (trusted)."""
+    return json.dumps({
         "business": b["name"], "goal": b.get("goal"),
+        "facts": score_facts(b),
         "contested_terms": _split(b.get("contested_terms")),
         "prompt": prompt,
-        "answer": _fence_untrusted(ans.get("text", "")),
-        "cited_sources": _fence_untrusted(json.dumps(ans.get("sources", []))),
+        "answer": _fence_untrusted(text or ""),
+        "cited_sources": _fence_untrusted(json.dumps(sources or [], default=str)),
     })
-    # high-volume per-answer scoring -> cheap tier (the biggest cost lever).
-    res = orchestrator_json(SCORING_SYSTEM, user, tier="cheap")
+
+
+def score_answer(b: dict, prompt: str, ans: dict) -> dict:
+    user = score_user_payload(b, prompt, ans.get("text", ""), ans.get("sources", []))
+    # high-volume per-answer scoring -> cheap tier by default (the biggest cost lever);
+    # SCORE_JUDGE_TIER=mid|full buys a stronger grader for the headline score.
+    res = orchestrator_json(SCORING_SYSTEM, user, tier=SCORE_JUDGE_TIER)
     if not res:
         return {}
     try:
@@ -1338,6 +1383,10 @@ def score_answer(b: dict, prompt: str, ans: dict) -> dict:
 # for every (prompt, engine) -> a direct cost multiplier. Set AUDIT_SAMPLES_DEFAULT=1 to roughly
 # halve audit COGS fleet-wide; a per-business config row still overrides this.
 _DEFAULT_SAMPLES = max(1, int(os.getenv("AUDIT_SAMPLES_DEFAULT", "2")))
+# Grader tier for per-answer scoring: cheap (default, lowest cost) | mid | full.
+SCORE_JUDGE_TIER = (os.getenv("SCORE_JUDGE_TIER", "cheap").strip().lower() or "cheap")
+if SCORE_JUDGE_TIER not in ("cheap", "mid", "full"):
+    SCORE_JUDGE_TIER = "cheap"
 
 
 def _samples_per_prompt(conn, business_id: int) -> int:
@@ -1382,6 +1431,32 @@ def _should_stop_sampling(scores: list[float]) -> bool:
     stable = spread <= _ADAPT_STABLE_SPREAD
     clear_of_boundary = abs(mean) >= _ADAPT_BOUNDARY
     return stable and clear_of_boundary
+
+
+def _judge_model() -> str:
+    """The model that grades answers (SCORE_JUDGE_TIER), for the run fingerprint."""
+    am, om = _model_for(SCORE_JUDGE_TIER)
+    return am if ORCHESTRATOR == "anthropic" else om
+
+
+def _record_fingerprint(conn, run_id: int, engines, battery, samples: int) -> None:
+    """Store the setup this audit ran with (accuracy Phase 2.2), so two audits are only
+    compared like-for-like and a chart can mark where the engines, models, grader or
+    question set changed. Never blocks the audit."""
+    try:
+        from . import score_stats
+        fp = {"engines": sorted(e.name for e in engines),
+              "models": {e.name: getattr(e, "model", None) for e in engines},
+              "judge": _judge_model(),
+              "judge_prompt": score_stats.prompt_set_hash([SCORING_SYSTEM]),
+              "prompt_set": score_stats.prompt_set_hash(p for p, _, _ in battery),
+              "n_prompts": len({p for p, _, _ in battery}),
+              "samples": samples}
+        conn.execute("UPDATE audit_runs SET fingerprint=%s WHERE id=%s", (json.dumps(fp), run_id))
+        conn.commit()
+    except Exception as e:  # noqa: BLE001 -- column may be missing before the migration runs
+        conn.rollback()
+        log.warning("audit fingerprint not recorded for run %s: %s", run_id, e)
 
 
 def _audit_check_budget_or_exit(business_id: int) -> None:
@@ -1468,6 +1543,7 @@ def audit(business_id: int, fast: bool = False) -> int:
                 battery = build_prompt_battery_lensed(b)
                 samples = _samples_per_prompt(conn, business_id)
             engines = active_engines()
+            _record_fingerprint(conn, run_id, engines, battery, samples)
             log.info("Auditing '%s' (%s): %d prompt-lenses x %d engines x %d samples",
                      b["name"], "fast" if fast else "full", len(battery), len(engines), samples)
             # Per-engine circuit breaker for THIS run. After _AUDIT_CIRCUIT_TRIP consecutive
@@ -1529,11 +1605,8 @@ def audit(business_id: int, fast: bool = False) -> int:
                                         _u["input"] if _u else cost.approx_tokens(prompt),
                                         _u["output"] if _u else cost.approx_tokens(ans.get("text", "")))
                             if not _batch_scoring():
-                                # scoring (done in the worker thread) costs money on the cheap tier
-                                _score_model, _ = _model_for("cheap") if ORCHESTRATOR == "anthropic" \
-                                    else (None, None)
-                                if _score_model is None:
-                                    _, _score_model = _model_for("cheap")
+                                # scoring (done in the worker thread) costs money on the judge tier
+                                _score_model = _judge_model()
                                 _si, _so = _score_cost_tokens(ans.get("text", ""))
                                 cost.record(business_id, run_id, ORCHESTRATOR, "score", _score_model,
                                             _si, _so)
@@ -1680,7 +1753,7 @@ def refresh_failed_answers(business_id: int, engines: Optional[list[str]] = None
             cost.record(business_id, run_id, eng.name, "answer", getattr(eng, "model", eng.name),
                         _u["input"] if _u else cost.approx_tokens(r["prompt"]),
                         _u["output"] if _u else cost.approx_tokens(ans.get("text", "")))
-            _, _score_model = _model_for("cheap")
+            _score_model = _judge_model()   # (was always the OpenAI model, even when Anthropic grades)
             _si, _so = _score_cost_tokens(ans.get("text", ""))
             cost.record(business_id, run_id, ORCHESTRATOR, "score", _score_model, _si, _so)
             # Replace the failed row via the canonical persist path (delete + re-insert) so the

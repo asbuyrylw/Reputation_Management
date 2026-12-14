@@ -24,7 +24,7 @@ import VisibilityTrendChart from "@/components/VisibilityTrendChart";
 import { PrimaryChallengeCard } from "@/components/PrimaryChallengeCard";
 import { Card, PageHeader, Spinner } from "@/components/ui";
 import { EmptyState } from "@/components/primitives";
-import { repScore, dashboardScore } from "@/lib/repScore";
+import { repScore, dashboardScore, changeText } from "@/lib/repScore";
 import type { SeriesPoint, Business, Challenge } from "@/lib/types";
 
 type Json = Record<string, unknown>;
@@ -152,7 +152,8 @@ export default function DashboardPage() {
 
   const s = data.series;
   const latest: SeriesPoint | undefined = s[s.length - 1];
-  const { score, deltaVsLast } = dashboardScore(s);
+  const { score, deltaVsLast, ci: scoreCi, change: scoreChange, setupChanges, branded, unbranded, asOf, engines: scoreEngines } = dashboardScore(s);
+  const ct = changeText(scoreChange);
   const goalScore = repScore((timeline as Json | undefined)?.dominance_target as number);
   const goalText = (businesses.find((b) => b.id === businessId)?.goal || "").trim();
   // The primary-challenge diagnosis (awareness gap vs. entrenched negative narrative) rides in the
@@ -214,7 +215,9 @@ export default function DashboardPage() {
     score,
     rows: [
       { tone: "good", k: "What's working", v: <>Owned sources cited <b>{pct(latest?.owned_rate)}</b>{latest?.contested_rate != null ? <> · contested just <b>{pct(latest.contested_rate)}</b></> : null}.</> },
-      deltaVsLast != null && Math.abs(deltaVsLast) >= 0.5
+      ct
+        ? { tone: ct.tone === "alert" ? "alert" : "trend", k: "Trending", v: ct.text + "." }
+        : deltaVsLast != null && Math.abs(deltaVsLast) >= 0.5
         ? { tone: deltaVsLast >= 0 ? "trend" : "alert", k: "Trending", v: <><b>{deltaVsLast >= 0 ? "Up" : "Down"} {Math.abs(deltaVsLast)} pts</b> at the last audit.</> }
         : { tone: "trend", k: "Trending", v: "Holding steady since the last audit." },
       { tone: "next", k: "Do next", v: aiTopWO?.title ?? "Run an audit to generate your plan." },
@@ -295,6 +298,13 @@ export default function DashboardPage() {
           <ScoreHero
             score={score}
             delta={deltaVsLast}
+            ci={scoreCi}
+            change={scoreChange}
+            setupChanges={setupChanges}
+            branded={branded}
+            unbranded={unbranded}
+            asOf={asOf}
+            engines={scoreEngines}
             goalScore={goalScore}
             aiDate={aiDate}
             aiMonths={aiMonths}

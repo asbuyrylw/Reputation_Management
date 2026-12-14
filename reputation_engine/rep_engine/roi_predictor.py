@@ -94,8 +94,9 @@ def gain_for(capability, business_id=None, *, own=None, priors=None):
             priors = cross_client_priors()
         except Exception:  # noqa: BLE001
             priors = {}
-    if lever in own and own[lever] > 0:
-        return min(round(own[lever] * _GA_TO_POINTS, 2), _MAX_TASK_POINTS), "this client", "medium"
+    if lever in own:
+        # learned for THIS client; a proven non-performer predicts 0 rather than the industry default
+        return min(round(max(0.0, own[lever]) * _GA_TO_POINTS, 2), _MAX_TASK_POINTS), "this client", "medium"
     p = (priors or {}).get(lever)
     if p and p.get("gain_per_unit", 0) > 0:
         return (min(round(p["gain_per_unit"] * _GA_TO_POINTS, 2), _MAX_TASK_POINTS),

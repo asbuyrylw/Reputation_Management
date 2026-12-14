@@ -25,6 +25,10 @@ from __future__ import annotations
 # calibrated value) also guards against the known goal_alignment over-penalty counting a mild-negative
 # as a full-negative. Change it here and BOTH scorers move together.
 CONTESTED_GA = -0.15
+# "The AI has never heard of you" (awareness FALSE, not hostile): the grader scores it about -0.3
+# (a 35/100). Every score that classifies answers uses THIS value for it, so an awareness gap
+# counts the same in the headline and the narrative score (it used to be 35 in one, 50 in the other).
+UNAWARE_GA = -0.3
 
 
 # The SINGLE SQL predicate that excludes wrong-entity answers from any HEADLINE goal_alignment

@@ -592,12 +592,36 @@ export interface DiscoveryTarget {
   contact_verified?: boolean | null;
 }
 
+// Like-for-like change vs the previous audit, over the (question, engine) cells both measured.
+export interface ScoreChange {
+  shared_cells: number;
+  prev_cells: number;
+  cur_cells: number;
+  delta: number | null; // points
+  ci: number | null; // ± points (95%)
+  verdict: "up" | "down" | "noise" | "insufficient";
+}
+
 export interface SeriesPoint {
   run_id: number;
   date: string;
   goal_alignment: number;
   contested_rate: number;
   owned_rate: number;
+  score_ci?: number | null; // ± points (95%) noise range on this audit's score
+  n_cells?: number;
+  engines?: string[];
+  change?: ScoreChange | null;
+  setup_changes?: string[]; // what differs from the previous audit's setup
+  branded?: SubScore; // searches that name the business
+  unbranded?: SubScore; // category / near-me searches that don't
+}
+
+export interface SubScore {
+  score: number | null;
+  ci: number | null;
+  n_cells: number;
+  n_answers: number;
 }
 
 export interface AuditRun {
@@ -1014,18 +1038,23 @@ export interface NarrativePoint {
   score: number; // 0-100 narrative dominance
   desired_pct: number; // share of answers carrying the desired narrative
   contested_pct: number; // share carrying the contested narrative
+  unaware_pct?: number | null; // share where the AI has never heard of the business (counts as 35, like the headline)
+  awareness_pct?: number | null; // share showing correct knowledge of THIS business
 }
 export interface NarrativeEngineDetail {
   score: number;
   desired: number;
   contested: number;
   neutral: number;
+  unaware?: number;
 }
 export interface NarrativeDetail {
   score: number;
   desired_pct: number;
   contested_pct: number;
   neutral_pct: number;
+  unaware_pct?: number | null;
+  awareness_pct?: number | null;
   by_engine: Record<string, NarrativeEngineDetail>;
 }
 export interface NarrativeScore {

@@ -404,7 +404,23 @@ def _fallback_narrative(goal: dict, overall: dict, recs: list[dict]) -> str:
 # public
 # ---------------------------------------------------------------------------
 def advise(business_id: int, *, with_narrative: bool = True) -> dict:
-    """The full PDCA advisor view. Deterministic core + optional LLM briefing. Never raises."""
+    """The full PDCA advisor view. Deterministic core + optional LLM briefing. Never raises: a data
+    error (e.g. the database is unreachable) returns a clearly-marked degraded view instead."""
+    try:
+        return _advise(business_id, with_narrative=with_narrative)
+    except Exception as e:  # noqa: BLE001 -- the advisor card must not take the page down
+        log.warning("strategy advisor degraded for business %s: %s", business_id, e)
+        return {
+            "business_id": business_id,
+            "pdca_status": "insufficient_data",
+            "goal": {}, "overall": {}, "gaps": [], "recommended_actions": [], "signals": {},
+            "briefing": "The advisor couldn't load this business's data just now. Try again shortly.",
+            "degraded": True,
+            "generated_at": _now().isoformat(),
+        }
+
+
+def _advise(business_id: int, *, with_narrative: bool = True) -> dict:
     goal = _goal_state(business_id)
     gaps = _gap_progress(business_id)
     for g in gaps:
