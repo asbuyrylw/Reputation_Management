@@ -37,6 +37,7 @@ SETUP_PIPELINE: list[str] = [
     "audit",             # AI-state audit -> scored answers (everything downstream needs this)
     "site_crawl",        # technical / on-page SEO crawl
     "audit_socials",     # discover + audit the business's OWN social profiles (grounds social tasks)
+    "ai_reach",          # can the AI engines reach the published content (free; feeds the gap model)
     "gap_model",         # the gap analysis (needs the audit + uses social_presence)
     "keyword_research",  # SEO target keywords (LLM seed + Serper grounding) for content + plan
     "plan",              # strategy -> improvement tasks (needs the gap model)
@@ -73,7 +74,7 @@ SETUP_PREREQS: dict[str, list[str]] = {
 # the gap model / plan / citations. Edges chosen to match what an owner expects from one
 # click; the depends_on chain + dedup keep it safe and ordered.
 TRIGGER_DOWNSTREAM: dict[str, list[str]] = {
-    "audit": ["gap_model", "citation_analyze"],
+    "audit": ["ai_reach", "gap_model", "citation_analyze"],
     # Re-run JUST the social audit -> re-ground the gap model + plan from the fresh social info
     # (cheap: no AI-answer battery). This is the "audit socials and update gaps+plan" path.
     "audit_socials": ["gap_model"],

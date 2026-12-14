@@ -1854,7 +1854,7 @@ _GAP_SYSTEM_BASE = (
     "coverage (object: for EACH of these keys -- technical_seo, schema_structured_data, "
     "image_quality_alt, content_depth_topical, internal_linking, backlinks_indexing, "
     "local_gbp_nap, reviews, ai_answer_defense, awareness_recognition, entity_disambiguation, "
-    "search_traffic_outcomes, third_party_corroboration, eeat_authorship -- return "
+    "search_traffic_outcomes, third_party_corroboration, eeat_authorship, ai_crawler_access -- return "
     "{addressed: bool, note: string}; set addressed=true only if your plan above acts on that "
     "dimension, and when false give a one-line reason it is not needed THIS cycle. Never silently "
     "skip a dimension), "
@@ -1919,6 +1919,12 @@ _GAP_SYSTEM_BASE = (
     "authors and reviewers, real experience, verifiable proof; (e) TOPICAL AUTHORITY -- clusters on "
     "the services the business actually provides; (f) pages that target brand + service + location "
     "queries and answer them first. "
+    "AI REACH: when 'ai_reach' is provided (our own check of whether AI and search crawlers can fetch "
+    "the site and the published pages), every search_bots_blocked / user_bots_blocked crawler and every "
+    "page problem (not live, noindex, canonical elsewhere, not indexed) becomes a site_technical_gaps "
+    "item FIRST in priority_order -- content the engines cannot fetch cannot change their answers. Mark "
+    "coverage.ai_crawler_access. Training-crawler blocking is the owner's business decision: note it, "
+    "do not plan to change it. "
     "ROOT CAUSE: when 'root_cause' is provided (the third-party sources that feed the adverse label "
     "into AI answers and why they rank), every missing_owned_content, thin_corroboration, "
     "local_seo_gaps, competitor_defense and site_technical_gaps item carries a 'root_cause' string "
@@ -2006,6 +2012,8 @@ _COVERAGE_DIMENSIONS = [
     # Phase 4: two ranking factors Google + AI answer engines weigh heavily that the plan must cover
     # on its own: independent third-party corroboration, and credentialed authorship (E-E-A-T).
     "third_party_corroboration", "eeat_authorship",
+    # Phase 5: whether the engines can fetch the content at all
+    "ai_crawler_access",
     # Two-track diagnosis: the plan must also close an AWARENESS void (the engines don't recognize the
     # business at all) and disambiguate a confused ENTITY (answers about a same-named other). Without
     # these, the critic silently skips both fronts and the plan only ever attacks negatives.
@@ -2288,6 +2296,21 @@ def _prioritize_gap_answers(rows, cap: int) -> list:
     return [rows[i] for i in sorted(picked[:cap])]
 
 
+def _latest_ai_reach(business_id: int) -> dict:
+    """Summary of the latest ai_reach check ({} when none). Our own HTTP results -- not untrusted."""
+    try:
+        try:
+            from . import ai_reach as _ar
+        except ImportError:  # pragma: no cover
+            import ai_reach as _ar  # type: ignore
+        s = (_ar.latest(business_id) or {}).get("summary") or {}
+        return {k: s.get(k) for k in ("search_bots_blocked", "user_bots_blocked", "training_bots_blocked",
+                                      "pages_total", "pages_live", "pages_indexable", "pages_google_indexed",
+                                      "problems") if k in s}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _latest_root_cause(business_id: int) -> dict:
     """The latest root_cause model for the business (agent_rootcause), fenced as untrusted data
     because it is derived from third-party pages. {} when none exists. Fail-safe."""
@@ -2506,6 +2529,9 @@ def build_gap_model(business_id: int) -> dict:
             # Phase 4: the root cause (which third-party sources feed the adverse label into AI
             # answers, and why they rank) now drives the plan, not only the media briefs
             "root_cause": _latest_root_cause(business_id),
+            # Phase 5: can the engines actually REACH the content (crawler access, dead / noindex
+            # published pages, Google index) -- a plan that ships content they can't fetch moves nothing
+            "ai_reach": _latest_ai_reach(business_id),
         }, default=str)
         # Gap synthesis is a LARGE structured object over the whole answer set: use the mid
         # tier (Sonnet -- cheaper + no Opus-4.8 prose-before-JSON), a HIGH token cap so the

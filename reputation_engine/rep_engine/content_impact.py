@@ -220,7 +220,8 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
         biz = dict(conn.execute("SELECT * FROM businesses WHERE id=%s", (business_id,)).fetchone())
         # per-type published state (was the piece actually live to have any effect?)
         rows = conn.execute(
-            "SELECT d.content_type, d.status, a.published_status, a.published_at "
+            "SELECT d.content_type, d.status, a.published_status, a.published_at, "
+            "COALESCE(a.published_url, a.url) AS published_url "
             "FROM content_drafts d LEFT JOIN assets a ON a.id = d.published_asset_id "
             "WHERE d.batch_id=%s", (batch_id,)).fetchall()
         # live long enough before the measuring audit for engines to have found it
@@ -256,6 +257,16 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
                 "reason": "gap prompt cluster matched no answers to compare (baseline "
                           f"n={baseline.get('n', 0)}, measured n={measured.get('n', 0)})"}
 
+    # Phase 5: 'published' is a status the publisher sets; the AI reach check fetches the page. A piece
+    # whose URL the latest check found dead (404 etc.) reached no engine and earns no credit.
+    try:
+        try:
+            from . import ai_reach as _ar
+        except ImportError:  # pragma: no cover
+            import ai_reach as _ar  # type: ignore
+        _dead = _ar.dead_urls(business_id)
+    except Exception:  # noqa: BLE001 -- reach data is optional
+        _dead = set()
     per_type: dict = {}
     for r in rows:
         ct = r["content_type"] or "unknown"
@@ -263,7 +274,9 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
         t["pieces"] += 1
         if r["status"] == "approved":
             t["approved"] += 1
-        if (r["published_status"] or "") == "live":
+        if (r["published_status"] or "") == "live" and r.get("published_url") in _dead:
+            t["not_reachable"] = t.get("not_reachable", 0) + 1   # marked live, but the page doesn't load
+        elif (r["published_status"] or "") == "live":
             _pa = r.get("published_at")
             if _cutoff is not None and _pa is not None and _pa > _cutoff:
                 t["too_recent"] = t.get("too_recent", 0) + 1   # live, but too new to have been picked up

@@ -21,6 +21,18 @@ def _gsc():
     return g
 
 
+@router.get("/ai-reach")
+def ai_reach(business_id: int = Depends(authorize_business)):
+    """Phase 5: the latest 'can the AI engines reach your content' check -- per-crawler access
+    (robots.txt + CDN/firewall), llms.txt, sitemap, and each published page's liveness / noindex /
+    canonical / Google index. {} until the first check runs (the ai_reach job; free)."""
+    try:
+        from ... import ai_reach as _ar
+    except ImportError:  # pragma: no cover
+        import ai_reach as _ar  # type: ignore
+    return _ar.latest(business_id) or {}
+
+
 @router.get("/llms-txt")
 def llms_txt(business_id: int = Depends(authorize_business)):
     """Generate an llms.txt for the client's site (AEO/GEO lever -- tells AI crawlers what the site
