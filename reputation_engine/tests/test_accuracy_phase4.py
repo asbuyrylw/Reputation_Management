@@ -170,3 +170,15 @@ def test_ordinary_words_are_not_caught(text):
 
 def test_doubt_framing_only_when_the_business_has_contested_terms():
     assert not g.find("Acme is a legitimate business.", [])
+
+
+def test_truncated_reply_is_logged_and_gap_cap_is_raised(monkeypatch, caplog):
+    from types import SimpleNamespace
+    from rep_engine import ai_state_audit as a
+    monkeypatch.setattr(a, "ANTHROPIC_API_KEY", "k")
+    monkeypatch.setattr(a, "_llm_http", lambda *x, **k: SimpleNamespace(
+        failed=False, data={"stop_reason": "max_tokens", "content": [{"type": "text", "text": '{"a": [1,'}]}))
+    with caplog.at_level("WARNING"):
+        a._anthropic_complete("s", "u", tier="mid", max_tokens=10)
+    assert "hit max_tokens" in caplog.text
+    assert a.GAP_MODEL_MAX_TOKENS >= 20000
