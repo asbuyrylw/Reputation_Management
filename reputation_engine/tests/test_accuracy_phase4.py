@@ -150,3 +150,23 @@ def test_gap_model_receives_the_latest_root_cause(fresh_schema):
     rc = a._latest_root_cause(bid)
     assert "forum threads rank" in rc["fenced"] and "untrusted" in rc["fenced"].lower()
     assert a._latest_root_cause(999999) == {}
+
+
+# ---------------------------------------------------------------- word forms (production 2026-12-14)
+@pytest.mark.parametrize("text", [
+    "We are a non-MLM firm.", "Our recruitment-based model", "We are recruiting agents.",
+    "Recruiters call daily.", "Scammers target families.", "Build your downline.",
+    "Network marketing differs.", "Is Acme a Legitimate company?", "Acme is legit."])
+def test_word_forms_jargon_and_doubt_framing_are_caught(text):
+    assert g.find(text, TERMS, income=False), text
+
+
+@pytest.mark.parametrize("text", [
+    "Our licensed agents help families.", "Commissions explained.", "The Scamander river.",
+    "Primerica is the parent company.", "Premiums start at $25 per month."])
+def test_ordinary_words_are_not_caught(text):
+    assert not g.find(text, TERMS), text
+
+
+def test_doubt_framing_only_when_the_business_has_contested_terms():
+    assert not g.find("Acme is a legitimate business.", [])
