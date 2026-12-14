@@ -157,7 +157,13 @@ def check_site(domain: str, page_paths: Optional[list[str]] = None) -> dict:
         bots[bot] = {"kind": kind, "robots_allowed": a["allowed"], "robots_blocked_paths": a["blocked_paths"],
                      "firewall_status": fw, "firewall_blocked": fw_blocked,
                      "reachable": a["allowed"] and not fw_blocked}
+    # Production 2026-12-14: Cloudflare returned 403 to our checker's DATA-CENTER network even as a
+    # browser, while real AI crawlers (verified IP ranges) get through. When the site blocks the
+    # checker itself, every HTTP-based finding is about US, not the engines: mark it inconclusive.
+    # robots.txt results stay valid when robots.txt itself was readable.
+    checker_blocked = browser.get("status") in (401, 403, 429, 503) or browser.get("status") is None
     return {"root": root, "robots_status": rob.get("status"), "content_signals": signals,
+            "checker_blocked": checker_blocked,
             "homepage_status": browser.get("status"), "llms_txt_status": llms, "sitemap_status": sitemap,
             "bots": bots}
 
@@ -222,6 +228,13 @@ def summarize(site: dict, pages: list[dict]) -> dict:
     blocked = {k: [b for b, v in bots.items() if v["kind"] == k and not v["reachable"]]
                for k in ("search", "user", "training")}
     problems = []
+    inconclusive = bool((site or {}).get("checker_blocked"))
+    if inconclusive:
+        problems.append({"scope": "site", "severity": "info",
+                         "problem": f"your CDN blocked our checker (HTTP {(site or {}).get('homepage_status')}) -- "
+                                    "page, llms.txt and sitemap results are inconclusive",
+                         "fix": "Nothing to fix for the AI engines (verified crawlers are let through); robots.txt "
+                                "results above are still valid. To get page checks, allow our checker in the CDN."})
     for b in blocked["search"] + blocked["user"]:
         v = bots[b]
         how = "robots.txt" if not v["robots_allowed"] else f"the CDN/firewall (HTTP {v['firewall_status']})"
@@ -232,14 +245,17 @@ def summarize(site: dict, pages: list[dict]) -> dict:
                          "problem": "AI training crawlers are blocked: " + ", ".join(blocked["training"]),
                          "fix": "Owner decision: allowing them lets NEW accurate content enter future AI "
                                 "models' built-in knowledge; blocking keeps it out (AI search can still cite)."})
-    if site.get("llms_txt_status") not in (200,):
+    if not inconclusive and site.get("llms_txt_status") not in (200,):
         problems.append({"scope": "site", "severity": "low", "problem": "no llms.txt",
                          "fix": "Publish the generated llms.txt at /llms.txt."})
-    if site.get("sitemap_status") not in (200,):
+    if not inconclusive and site.get("sitemap_status") not in (200,):
         problems.append({"scope": "site", "severity": "medium",
                          "problem": f"sitemap.xml not reachable (HTTP {site.get('sitemap_status')})",
                          "fix": "Make /sitemap.xml reachable to crawlers and submit it in Search Console."})
     for p in pages:
+        if inconclusive and p.get("status") in (401, 403, 429, 503, None):
+            p["live"], p["indexable"] = None, None    # unknown: we were blocked, the engines may not be
+            continue
         if not p["live"]:
             problems.append({"scope": "page", "severity": "high", "url": p["url"],
                              "problem": f"published page is not live (HTTP {p['status'] or p.get('error')})",
@@ -257,6 +273,7 @@ def summarize(site: dict, pages: list[dict]) -> dict:
                              "fix": "Request indexing in Search Console; link to it internally."})
     return {"search_bots_blocked": blocked["search"], "user_bots_blocked": blocked["user"],
             "training_bots_blocked": blocked["training"],
+            "inconclusive": inconclusive,
             "pages_total": len(pages), "pages_live": sum(1 for p in pages if p["live"]),
             "pages_indexable": sum(1 for p in pages if p["indexable"]),
             "pages_google_indexed": sum(1 for p in pages if p.get("google_indexed")),
@@ -309,7 +326,7 @@ def latest(business_id: int) -> dict:
 
 def dead_urls(business_id: int) -> set:
     """Published URLs the latest check found NOT live (used by content_impact: a dead page can't count)."""
-    return {p["url"] for p in (latest(business_id).get("pages") or []) if not p.get("live")}
+    return {p["url"] for p in (latest(business_id).get("pages") or []) if p.get("live") is False}
 
 
 def main() -> None:  # pragma: no cover

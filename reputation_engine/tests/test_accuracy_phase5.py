@@ -131,3 +131,22 @@ def test_check_persists_and_feeds_plan_and_credit(fresh_schema, monkeypatch):
     from rep_engine import ai_state_audit as a
     assert a._latest_ai_reach(bid)["pages_total"] == 1
     assert json.dumps(a._latest_ai_reach(999999)) == "{}"
+
+
+def test_checker_blocked_by_cdn_is_inconclusive_not_a_dead_page(monkeypatch):
+    # production 2026-12-14: Cloudflare 403'd our data-center checker even as a browser
+    monkeypatch.setattr(ar, "_get", _fake_get({
+        ("https://x.com/robots.txt", "any"): (200, "", ROBOTS),
+        ("https://x.com/", "any"): (403,),
+        ("https://x.com/llms.txt", "any"): (403,),
+        ("https://x.com/sitemap.xml", "any"): (403,),
+        ("https://x.com/a/", "any"): (403,),
+    }))
+    site = ar.check_site("x.com")
+    page = ar.check_page("https://x.com/a/")
+    summ = ar.summarize(site, [page])
+    assert site["checker_blocked"] and summ["inconclusive"]
+    assert page["live"] is None
+    assert not any(p["severity"] in ("high", "medium", "low") for p in summ["problems"])
+    assert set(summ["training_bots_blocked"]) >= {"GPTBot", "ClaudeBot"}          # robots.txt still valid
+    assert summ["search_bots_blocked"] == []                                      # no false firewall blocks

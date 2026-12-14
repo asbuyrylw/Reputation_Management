@@ -2194,9 +2194,10 @@ export interface AiReachProblem { scope: string; severity: "high" | "medium" | "
 export interface AiReach {
   checked_at?: string;
   site?: { root?: string; llms_txt_status?: number | null; sitemap_status?: number | null; content_signals?: Record<string, string>; bots?: Record<string, AiReachBot> };
-  pages?: { url: string; status: number | null; live: boolean; noindex: boolean; canonical_elsewhere: boolean; google_indexed?: boolean | null }[];
+  pages?: { url: string; status: number | null; live: boolean | null; noindex: boolean; canonical_elsewhere: boolean; google_indexed?: boolean | null }[];
   summary?: {
     search_bots_blocked: string[]; user_bots_blocked: string[]; training_bots_blocked: string[];
+    inconclusive?: boolean;   // the site's CDN blocked our checker -> page / llms / sitemap results unknown
     pages_total: number; pages_live: number; pages_indexable: number; pages_google_indexed: number;
     problems: AiReachProblem[];
   };
