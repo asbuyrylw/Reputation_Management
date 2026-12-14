@@ -270,9 +270,18 @@ def _section_timeline(heading, body, business_id):
         from . import timeline_estimator as _te
         proj = _te.estimate(business_id, quiet=True)
         p = proj["projection"]
-        body(f"Estimated time for the accurate narrative to dominate (confidence: "
-             f"{proj['confidence']}): expected ~{p['expected']['months']} months "
-             f"(range {p['optimistic']['months']}–{p['conservative']['months']} months).")
+        def _m(w):
+            return "no date yet" if w.get("months") is None else f"~{w['months']} months"
+        if p["expected"].get("months") is None:
+            body(f"No reliable date can be given yet (confidence: {proj['confidence']}). "
+                 f"{proj.get('status') or ''}".strip())
+        else:
+            body(f"Estimated time for the accurate narrative to dominate (confidence: "
+                 f"{proj['confidence']}): expected {_m(p['expected'])} "
+                 f"(80% range: {_m(p['optimistic'])} to {_m(p['conservative'])}).")
+            if proj.get("slip_weeks"):
+                body(f"Planned content is about {proj['slip_weeks']} week(s) behind schedule, "
+                     "which slows this estimate.")
         body("This is a projection, not a guarantee — it reflects how much accurate "
              "content is being shipped and this business's own measured rate of change, "
              "which sharpens the estimate as more audits accumulate.", italic=True)
@@ -327,13 +336,17 @@ def _section_acceleration(heading, body, business_id):
         body("These are third-party / human actions (which we can't automate for you) "
              "that would compress the expected window. Quantities are per month.")
         for lv in adv["levers_ranked_by_impact"][:4]:
-            sm = lv["suggested_per_month"]; ws = lv["weeks_saved_range"]
-            body(f"• {sm['low']}–{sm['high']} {lv['unit']}: est. {ws['low']}–{ws['high']} weeks faster. {lv['note']}")
+            sm = lv["suggested_per_month"]; ws = lv.get("weeks_saved_range")
+            gain = (f"est. {ws['low']}–{ws['high']} weeks faster" if ws else
+                    f"could reach the goal in ~{lv['window_with_range']['high_effort']['months']} months")
+            body(f"• {sm['low']}–{sm['high']} {lv['unit']}: {gain}. {lv['note']}")
         agg = adv["scenarios"]["aggressive_lift"]["window"]
         mod = adv["scenarios"]["moderate_lift"]["window"]
+        base_m = adv["baseline_expected_window"].get("months")
+        vs = (f"vs ~{base_m} on the current plan alone" if base_m is not None
+              else "the current plan alone has no date yet")
         body(f"Bundled: a moderate monthly lift lands around ~{mod['months']} months; "
-             f"an aggressive lift around ~{agg['months']} months (vs ~"
-             f"{adv['baseline_expected_window']['months']} on the current plan alone).")
+             f"an aggressive lift around ~{agg['months']} months ({vs}).")
         body("Reviews and placements must be genuine and within each platform's rules — "
              "never fabricated or incentivized against policy.", italic=True)
     except Exception as e:  # noqa: BLE001

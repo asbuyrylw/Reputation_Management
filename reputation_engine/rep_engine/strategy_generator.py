@@ -994,8 +994,10 @@ def assemble_plan(business: dict, gap: dict, start: date, strategy: Optional[dic
         "start_date": start.isoformat(),
         "summary": gap.get("summary", ""),
         "expected_timeline": {
-            "first_visible_movement": "weeks 8-16 (retrieval-grounded engines first)",
-            "durable_results": "months 4-6 on local/branded queries",
+            # Phase 3: no fixed weeks/months for every business -- the dated projection is computed
+            # per business (timeline_estimator) from its own measured pace and shipped content.
+            "first_visible_movement": "see Time to Goal: dated from this business's own measured pace",
+            "durable_results": "see Time to Goal: the range widens or narrows with each audit",
             "note": "Crowding-out, not suppression: results come from out-producing and "
                     "out-corroborating accurate content, not removing third-party views.",
         },

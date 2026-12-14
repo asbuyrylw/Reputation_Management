@@ -989,10 +989,11 @@ export interface LocalRankings {
 }
 
 export interface ProjWindow {
-  months: number;
-  weeks: number;
-  target_date: string;
+  months: number | null;      // null = open-ended (no date: the pace at this end of the range isn't moving)
+  weeks: number | null;
+  target_date: string | null;
   capped?: boolean;
+  open_ended?: boolean;
 }
 export interface LocalSeoGoal {
   business?: string;
@@ -1007,6 +1008,10 @@ export interface LocalSeoGoal {
   note?: string;
   status?: string;
   on_track?: boolean;
+  start_page_one_rate?: number;   // first local-rank check -- progress is measured from here
+  checks?: number;
+  monthly_gain_sd?: number;
+  measured_weight?: number;
   target_searches?: string[];
   projection?: { optimistic: ProjWindow; expected: ProjWindow; conservative: ProjWindow };
   disclaimer?: string;

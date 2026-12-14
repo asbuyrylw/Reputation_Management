@@ -76,10 +76,12 @@ def test_observed_velocity_takes_over(fresh_schema):
     _run(conn, bid, datetime.now() - timedelta(days=30), [(0.1, True, False)])
     _run(conn, bid, datetime.now(), [(0.4, False, False)])
     out = te.estimate(bid)
-    assert out["gain_basis"].startswith("observed velocity")
+    # Phase 3: the measured pace is blended with the baseline, the measurement carrying most weight
+    assert "your measured pace over 2 audits" in out["gain_basis"]
+    assert out["measured_weight"] > 0.5
     assert out["confidence"] in ("medium", "high")
-    # measured gain ~0.3/month; remaining gap 0.6-0.4=0.2 -> <1 month expected
-    assert out["monthly_gain_estimate"] == pytest.approx(0.3, abs=0.05)
+    # measured gain ~0.3/month pulled slightly toward the baseline; remaining 0.2 -> <1.5 months
+    assert out["monthly_gain_estimate"] == pytest.approx(0.3, abs=0.08)
     assert out["projection"]["expected"]["months"] < 1.5
 
 

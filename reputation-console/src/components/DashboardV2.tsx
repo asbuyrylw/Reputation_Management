@@ -212,9 +212,19 @@ export function ScoreHero({ score, delta, goalScore, aiDate, aiMonths, worst, wo
 }
 
 
-function GoalCard({ tone, icon, title, now, target, targetLabel, fillPct, targetMark, date, months, offTrack }: {
+/** Share of the way from where the business STARTED to the goal (0-100). Measuring from zero made a
+ *  neutral 50 look like 62% done against a goal of 80. Without a known start, falls back to now/goal. */
+export function progressPct(now: number | null | undefined, goal: number | null | undefined,
+                            start?: number | null): number {
+  if (now == null || !goal) return 0;
+  if (start != null && goal > start) return Math.round(Math.max(0, Math.min(100, ((now - start) / (goal - start)) * 100)));
+  return Math.round(Math.max(0, Math.min(100, (now / goal) * 100)));
+}
+
+function GoalCard({ tone, icon, title, now, target, targetLabel, fillPct, targetMark, date, months, offTrack, status }: {
   tone: "score" | "indigo"; icon: ReactNode; title: string; now: string; target: string;
   targetLabel: string; fillPct: number; targetMark: number; date?: string | null; months?: number | null; offTrack?: boolean;
+  status?: string;
 }) {
   const grad = tone === "score" ? "linear-gradient(90deg,var(--score),#EBA46A)" : "linear-gradient(90deg,var(--indigo),#7C74F0)";
   return (
@@ -233,9 +243,14 @@ function GoalCard({ tone, icon, title, now, target, targetLabel, fillPct, target
         <span className="absolute -top-[3px] h-[15px] w-[3px] rounded-[2px] bg-indigo" style={{ left: `${targetMark}%` }} />
       </div>
       {offTrack && (
-        <div className="text-[14px] font-medium text-amber">Not on track — measured progress is flat, so no date yet.</div>
+        <div className="text-[14px] font-medium text-amber">
+          {status ?? (date ? "Behind plan — the date below has slipped." : "Not on track — measured progress is flat, so no date yet.")}
+        </div>
       )}
-      {date && !offTrack && (
+      {!date && !offTrack && (
+        <div className="text-[14px] text-ink-3">No date yet — the next measurement should settle it.</div>
+      )}
+      {date && (
         <div className="flex items-center gap-2 text-[14px] text-ink-3">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-[15px] w-[15px] shrink-0 text-indigo"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
           <span>Est. reached <b className="font-mono font-semibold text-ink-2">{fmtDate(date)}</b>{months ? ` · ~${months} months` : ""}</span>
@@ -245,12 +260,14 @@ function GoalCard({ tone, icon, title, now, target, targetLabel, fillPct, target
   );
 }
 
-export function TwoGoals({ score, goalScore, aiDate, aiMonths, localGoal, aiOffTrack }: {
+export function TwoGoals({ score, goalScore, aiDate, aiMonths, localGoal, aiOffTrack, aiStatus, aiStart }: {
   score: number | null; goalScore: number | null; aiDate?: string | null; aiMonths?: number | null; localGoal?: LocalSeoGoal; aiOffTrack?: boolean;
+  aiStatus?: string; aiStart?: number | null;
 }) {
   const localNow = localGoal?.current_page_one_rate;
   const localOffTrack = localGoal?.on_track === false;
-  const localExp = localOffTrack ? undefined : localGoal?.projection?.expected;
+  const localExp = localGoal?.projection?.expected;
+  const localStartPct = localGoal?.start_page_one_rate != null ? Math.round(localGoal.start_page_one_rate * 100) : null;
   // the target comes from the backend (LOCAL_SEO target is env-tunable), never a hardcoded 80%
   const localTargetPct = Math.round((localGoal?.target_page_one_rate ?? 0.8) * 100);
   const localPct = localNow != null ? Math.round(localNow * 100) : null;
@@ -265,14 +282,15 @@ export function TwoGoals({ score, goalScore, aiDate, aiMonths, localGoal, aiOffT
           icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4"><path d="M12 2l2.4 6.5L21 9l-5 4.5L17.5 21 12 17l-5.5 4L8 13.5 3 9l6.6-.5z" /></svg>}
           title={`AI Reputation · target ${goalScore ?? "—"}`}
           now={String(score ?? "—")} target={String(goalScore ?? "—")} targetLabel="goal"
-          fillPct={score != null && goalScore ? Math.round((score / goalScore) * 100) : 0}
-          targetMark={100} date={aiDate} months={aiMonths} offTrack={aiOffTrack} />
+          fillPct={progressPct(score, goalScore, aiStart)}
+          targetMark={100} date={aiDate} months={aiMonths} offTrack={aiOffTrack} status={aiStatus} />
         <GoalCard tone="indigo"
           icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4"><path d="M12 2C8 2 5 5 5 9c0 5 7 13 7 13s7-8 7-13c0-4-3-7-7-7z" /><circle cx="12" cy="9" r="2" /></svg>}
           title="Local SEO · reach page 1"
           now={localPct != null ? `${localPct}%` : "—"} target="Page 1" targetLabel={`${localTargetPct}% of searches`}
-          fillPct={localPct != null && localTargetPct ? Math.min(100, Math.round((localPct / localTargetPct) * 100)) : 0}
-          targetMark={100} date={localExp?.target_date} months={localExp?.months ?? null} offTrack={localOffTrack} />
+          fillPct={progressPct(localPct, localTargetPct, localStartPct)}
+          targetMark={100} date={localExp?.target_date} months={localExp?.months ?? null} offTrack={localOffTrack}
+          status={localGoal?.status} />
       </div>
     </>
   );

@@ -163,11 +163,14 @@ export default function DashboardPage() {
 
   // v2 dashboard props — AI projection ETA, local goal ETA, and the worst-scoring answers.
   const aiExp = ((timeline as Json | undefined)?.projection as Json | undefined)?.expected as Json | undefined;
-  // A measured stall (on_track === false) means no date is reliable: show none rather than a promise.
+  // Phase 3: the backend gives NO date when a stall is measured (target_date null), and a later date
+  // when planned content is behind schedule (on_track false, date kept). Show whatever it gives.
   const aiOnTrack = (timeline as Json | undefined)?.on_track !== false;
-  const aiDate = aiOnTrack ? (aiExp?.target_date as string | undefined) : undefined;
-  const aiMonths = aiOnTrack ? ((aiExp?.months as number | undefined) ?? null) : null;
-  const localExpDate = localGoal?.on_track === false ? undefined : localGoal?.projection?.expected?.target_date;
+  const aiStatus = (timeline as Json | undefined)?.status as string | undefined;
+  const aiDate = (aiExp?.target_date as string | null | undefined) ?? undefined;
+  const aiMonths = (aiExp?.months as number | undefined) ?? null;
+  const aiStart = repScore(((timeline as Json | undefined)?.start_alignment as number | undefined) ?? null);
+  const localExpDate = localGoal?.projection?.expected?.target_date ?? undefined;
   const worstAnswers = (answers ?? [])
     .filter((a) => !a.failed && a.goal_alignment != null)
     .sort((a, b) => (a.goal_alignment ?? 0) - (b.goal_alignment ?? 0))
@@ -320,7 +323,7 @@ export default function DashboardPage() {
           <TwoFronts ai={aiFront} seo={seoFront} />
 
           {/* v2 — your two goals: AI reputation + local page-1. */}
-          <TwoGoals score={score} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} localGoal={localGoal} aiOffTrack={!aiOnTrack} />
+          <TwoGoals score={score} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} localGoal={localGoal} aiOffTrack={!aiOnTrack} aiStatus={aiStatus} aiStart={aiStart} />
 
           {/* Primary-challenge diagnosis: is this an awareness gap (faster to fill) or an entrenched
               negative narrative (slower to crowd out)? Explains the score before the plan prescribes. */}
