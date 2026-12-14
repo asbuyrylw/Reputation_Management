@@ -1043,12 +1043,10 @@ def test_advise_end_to_end_with_fake_db(fdb, monkeypatch):
     assert "50% of the gap is closed" in out["briefing"]
 
 
-@pytest.mark.xfail(strict=True, raises=RuntimeError,
-                   reason="BUG: strategy_advisor.py advise() docstring says 'Never raises' but "
-                          "_goal_state (line ~90) and _gap_progress (line ~128) have no try/except, "
-                          "so a DB error propagates out of advise()")
+# regression (Phase 2.8): a DB error used to escape advise() despite "Never raises"
 def test_advise_does_not_raise_when_db_fails(fdb, monkeypatch):
     monkeypatch.setattr(sa, "_signals", lambda bid: {})
     fdb.add("", RuntimeError("db down"))
     out = sa.advise(1, with_narrative=False)
-    assert out["business_id"] == 1
+    assert out["business_id"] == 1 and out["degraded"] is True
+    assert out["gaps"] == [] and out["pdca_status"] == "insufficient_data"

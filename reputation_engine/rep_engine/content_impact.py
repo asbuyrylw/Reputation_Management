@@ -56,11 +56,29 @@ def _clamp01(x) -> Optional[float]:
     return round(max(0.0, min(1.0, float(x))), 4)
 
 
+def _clamp_signed(x) -> Optional[float]:
+    """% of gap closed, KEEPING a regression (down to -1 = lost a whole gap's worth). Flooring a
+    drop at 0 taught the loop that everything it shipped worked (Phase 2.6)."""
+    if x is None:
+        return None
+    return round(max(-1.0, min(1.0, float(x))), 4)
+
+
+# Phase 2.6: AI engines need time to find new content. A piece only counts as live for a
+# measurement when it went live at least this many days before the measuring audit finished.
+def _pickup_lag_days() -> int:
+    try:
+        return max(0, int(os.getenv("IMPACT_PICKUP_LAG_DAYS", "7")))
+    except ValueError:
+        return 7
+
+
 def _ensure_rank_cols(conn) -> None:
     """Dormant-safe: add the SERP/GSC rank columns to content_impact so a batch's measurement records
     keyword-RANKING movement alongside AI share-of-voice (the north star's 'actually move rankings'
     half). No-op once they exist."""
-    for col in ("baseline_rank NUMERIC", "measured_rank NUMERIC", "rank_delta NUMERIC"):
+    for col in ("baseline_rank NUMERIC", "measured_rank NUMERIC", "rank_delta NUMERIC",
+                "control_delta NUMERIC"):
         try:
             conn.execute(f"ALTER TABLE content_impact ADD COLUMN IF NOT EXISTS {col}")
         except Exception:  # noqa: BLE001
@@ -172,7 +190,7 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
                     "baseline_run": base_run}
         # the newest COMPLETE full audit strictly after the baseline run
         run = conn.execute(
-            "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL "
+            "SELECT id, finished_at FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL "
             "AND status='complete' AND COALESCE(mode,'full')<>'fast' AND id > %s ORDER BY id DESC LIMIT 1",
             (business_id, base_run or 0)).fetchone()
         if not run:
@@ -185,14 +203,29 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
         if dup:
             return {"already_measured": True, "batch_id": batch_id, "run_after": run["id"], "impact_id": dup["id"]}
         measured = _cb._cluster_metrics(conn, business_id, run["id"], prompts)
+        # CONTROL (Phase 2.6): the same metric on the questions this batch did NOT target, over the
+        # same two audits. A model-wide shift moves both; only the targeted excess is the batch's doing.
+        control_delta = None
+        if base_run:
+            ctrl = [r["prompt"] for r in conn.execute(
+                "SELECT DISTINCT prompt FROM answers WHERE run_id=%s AND NOT (prompt = ANY(%s))",
+                (base_run, prompts)).fetchall()]
+            if ctrl:
+                c0 = _cb._cluster_metrics(conn, business_id, base_run, ctrl).get("alignment")
+                c1 = _cb._cluster_metrics(conn, business_id, run["id"], ctrl).get("alignment")
+                if c0 is not None and c1 is not None:
+                    control_delta = c1 - c0
         # Keyword-RANK movement (dormant until a GSC/SERP source is connected) alongside AI SoV.
         meas_rank = _rank_signal(conn, business_id, prompts, b["target_topic"])
         biz = dict(conn.execute("SELECT * FROM businesses WHERE id=%s", (business_id,)).fetchone())
         # per-type published state (was the piece actually live to have any effect?)
         rows = conn.execute(
-            "SELECT d.content_type, d.status, a.published_status "
+            "SELECT d.content_type, d.status, a.published_status, a.published_at "
             "FROM content_drafts d LEFT JOIN assets a ON a.id = d.published_asset_id "
             "WHERE d.batch_id=%s", (batch_id,)).fetchall()
+        # live long enough before the measuring audit for engines to have found it
+        from datetime import timedelta as _td
+        _cutoff = (run["finished_at"] - _td(days=_pickup_lag_days())) if run.get("finished_at") else None
         # RICH-MEDIA pieces count toward published_total too, else a rich-media-ONLY batch (podcast/
         # slide/explainer/deep_content) is stuck at published_total=0 -> gap_pct nulled -> 'not
         # measurable yet' forever even after the media is live (the exact non-text blind spot). Dormant-
@@ -231,7 +264,11 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
         if r["status"] == "approved":
             t["approved"] += 1
         if (r["published_status"] or "") == "live":
-            t["published"] += 1
+            _pa = r.get("published_at")
+            if _cutoff is not None and _pa is not None and _pa > _cutoff:
+                t["too_recent"] = t.get("too_recent", 0) + 1   # live, but too new to have been picked up
+            else:
+                t["published"] += 1
     # Fold rich-media pieces in: published only when verifiably public (_media_is_live).
     for r in rm_rows:
         ct = r["content_type"] or "rich_media"
@@ -251,8 +288,11 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
     tgt = _target_alignment(biz)
     gap_pct = None
     if base_al is not None and meas_al is not None:
+        # credit only the move BEYOND the control questions' move (model-wide drift isn't ours),
+        # and keep a regression negative instead of flooring it at 0
+        net = (meas_al - base_al) - (control_delta or 0.0)
         denom = tgt - base_al
-        gap_pct = _clamp01((meas_al - base_al) / denom) if denom > 0.02 else (1.0 if meas_al >= tgt else 0.0)
+        gap_pct = _clamp_signed(net / denom) if denom > 0.02 else (1.0 if meas_al >= tgt else 0.0)
     # Don't ATTRIBUTE movement to a batch that never went live -- organic audit drift isn't its doing.
     # (Raw sov_delta/alignment_delta stay as run-to-run context; the attributed % is nulled.)
     if published_total == 0:
@@ -271,7 +311,12 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
     # held flat -- so it corroborates 'keep going' and vetoes the 'barely moved' branch, like rank does.
     _sov_up = sov_delta is not None and sov_delta >= _SOV_MOVE
     _rank_up = rank_delta is not None and rank_delta >= 1.0
-    if published_total == 0:
+    too_recent = sum(t.get("too_recent", 0) for t in per_type.values())
+    if published_total == 0 and too_recent:
+        rec = (f"Live, but too new to measure — {too_recent} piece(s) went live less than "
+               f"{_pickup_lag_days()} days before this audit; AI engines need time to find them. "
+               "The next audit will measure them.")
+    elif published_total == 0:
         rec = "Not measurable yet — approve & publish the batch, then the next audit will show its lift."
     elif al_delta is not None and al_delta < -0.02:
         rec = "Regressed since publishing — the AI answers for this gap got WORSE. Revisit the content/claims, add authoritative citations + clearer entity disambiguation."
@@ -296,14 +341,14 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
         rowid = conn.execute(
             "INSERT INTO content_impact (business_id, batch_id, run_before, run_after, baseline_sov, "
             "measured_sov, sov_delta, baseline_alignment, measured_alignment, alignment_delta, "
-            "gap_pct_closed, per_type, notes, baseline_rank, measured_rank, rank_delta) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+            "gap_pct_closed, per_type, notes, baseline_rank, measured_rank, rank_delta, control_delta) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
             "ON CONFLICT (business_id, batch_id, run_after) WHERE batch_id IS NOT NULL "
             "AND run_after IS NOT NULL DO UPDATE SET measured_at=content_impact.measured_at "
             "RETURNING id",
             (business_id, batch_id, base_run, run["id"], base_sov, meas_sov, sov_delta,
              base_al, meas_al, al_delta, gap_pct, json.dumps(per_type), rec,
-             base_rank, meas_rank, rank_delta)).fetchone()
+             base_rank, meas_rank, rank_delta, control_delta)).fetchone()
         conn.execute("UPDATE content_batches SET status='measured', updated_at=now() WHERE id=%s",
                      (batch_id,))
         conn.commit()
@@ -314,7 +359,7 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
             "baseline_alignment": base_al, "measured_alignment": meas_al, "alignment_delta": al_delta,
             "gap_pct_closed": gap_pct, "per_type": per_type, "published_pieces": published_total,
             "baseline_rank": base_rank, "measured_rank": meas_rank, "rank_delta": rank_delta,
-            "recommendation": rec}
+            "control_delta": control_delta, "recommendation": rec}
 
 
 def measure_all(business_id: int) -> dict:

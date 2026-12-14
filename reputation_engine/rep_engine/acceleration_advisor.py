@@ -119,10 +119,10 @@ def advise(business_id: int, quiet: bool = False) -> dict:
 
     def eff_weight(key: str, spec: dict) -> tuple[float, str]:
         """Return (effective per-unit weight, basis)."""
-        if key in learned and learned[key] > 0:
-            # we only stored weights with gain>0; confidence is implicit in presence,
-            # use a moderate blend by default (the feedback loop gates by sample size)
-            blended = 0.5 * learned[key] + 0.5 * spec["weight"]
+        if key in learned:
+            # learned_lever_weights returns a gain<=0 only at medium/high confidence (a lever that
+            # keeps not working for this client); blend it in at 0 instead of ignoring it
+            blended = 0.5 * max(0.0, learned[key]) + 0.5 * spec["weight"]
             return blended, "learned (this business) blended with default"
         return spec["weight"], "default"
 

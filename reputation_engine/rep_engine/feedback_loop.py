@@ -59,7 +59,9 @@ TYPE_TO_LEVER = {
     "schema": "third_party_articles",
 }
 
-MIN_GAIN_FLOOR = 0.0   # we don't learn negative per-unit gains (treat as 0 contribution)
+# Phase 2.6: negative windows are KEPT. A floor of 0 meant the loop only ever learned that things
+# worked, so a lever that does nothing (or harms) for this client was never dropped.
+MIN_GAIN_FLOOR = float("-inf")
 
 
 
@@ -259,12 +261,16 @@ def learned_baseline(business_id: int):
 
 
 def learned_lever_weights(business_id: int) -> dict:
-    """Return {lever_type: gain_per_unit} learned for this business (may be empty)."""
+    """Return {lever_type: gain_per_unit} learned for this business (may be empty). A positive gain is
+    returned at any confidence; a zero/negative one only once it is medium/high confidence, so one
+    noisy window can't kill a lever but a lever that keeps not working is predicted as 0, not as the
+    industry default."""
     _ensure_tables()
     with db() as conn:
         rows = conn.execute(
             "SELECT lever_type, gain_per_unit FROM learned_effectiveness "
-            "WHERE business_id=%s AND gain_per_unit > 0", (business_id,)
+            "WHERE business_id=%s AND (gain_per_unit > 0 OR confidence IN ('medium','high'))",
+            (business_id,)
         ).fetchall()
     return {r["lever_type"]: float(r["gain_per_unit"]) for r in rows}
 
