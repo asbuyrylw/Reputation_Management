@@ -902,6 +902,27 @@ def build_work_orders(gap: dict, business=None, strategy: Optional[dict] = None)
         add(f"Fix site: {issue}", scap, rec, 3,
             gap_source="site crawl", why=g.get("why", ""))
 
+    # --- Phase 5: AI reach -> tasks, deterministically (never left to the LLM) ---
+    # Content the engines cannot fetch cannot change their answers, so a blocked AI search crawler or a
+    # dead / noindex / mis-canonicaled published page is a week-1 task. Training-crawler blocking is the
+    # owner's business decision (severity 'decision'), so it is NOT turned into a task.
+    try:
+        from . import ai_reach as _ar_w
+        _reach = (_ar_w.latest(biz["id"]) or {}).get("summary") or {} if biz.get("id") else {}
+    except Exception:  # noqa: BLE001 -- reach data is optional
+        _reach = {}
+    _seen_reach = set()
+    for pr in (_reach.get("problems") or [])[:12]:
+        if pr.get("severity") not in ("high", "medium", "low") or pr.get("problem") in _seen_reach:
+            continue
+        _seen_reach.add(pr.get("problem"))
+        where = f" ({pr['url']})" if pr.get("url") else ""
+        add(f"AI reach: {pr.get('problem')}"[:200], "technical_seo",
+            f"{pr.get('fix')}{where} Re-run the AI reach check afterwards to confirm the engines can fetch it.",
+            1 if pr.get("severity") == "high" else 2,
+            gap_source="ai reach check", why=pr.get("problem", ""),
+            source_query=pr.get("url") or pr.get("problem"))
+
     # --- Phase 3: steady-state monitoring + FRESHNESS ---
     add("Recurring AI-visibility monitor", "ai_visibility_tracking",
         "Schedule monthly Module 1 audit + diff; generate the monthly progress report.", 12)

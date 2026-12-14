@@ -154,6 +154,13 @@ def _run_root_cause(business_id: int, args: dict) -> dict:
     return {"n": len(rc.get("primary_sources") or [])}
 
 
+def _run_ai_reach(business_id: int, args: dict) -> dict:
+    """Phase 5: can the AI engines reach the published content? Free (plain HTTP + stored Search
+    Console results). Feeds the gap model, the plan and content credit."""
+    res = _imp("ai_reach").check(business_id) or {}
+    return {"n": len(res.get("pages") or [])}
+
+
 def _run_gap_model(business_id: int, args: dict) -> None:
     _imp("ai_state_audit").build_gap_model(business_id)
 
@@ -502,6 +509,7 @@ JOB_DISPATCH = {
     "audit_socials": _run_audit_socials,
     "gap_model": _run_gap_model,
     "root_cause": _run_root_cause,
+    "ai_reach": _run_ai_reach,
     "plan": _run_plan,
     "sync_plan": _run_sync_plan,
     "generate_drafts": _run_generate_drafts,
@@ -588,7 +596,7 @@ _JOB_RATE_LIMITS = {
     "audit": (4, 3600), "fast_audit": (6, 3600), "cycle": (3, 3600), "benchmark": (6, 3600), "report": (6, 3600),
     "generate_content_batches": (4, 3600), "measure_content_impact": (12, 3600),
     "discovery": (8, 3600), "enrich_outreach": (6, 3600), "social_verify": (6, 3600),
-    "gap_model": (10, 3600), "plan": (12, 3600), "production_briefs": (10, 3600), "root_cause": (4, 3600),
+    "gap_model": (10, 3600), "plan": (12, 3600), "production_briefs": (10, 3600), "root_cause": (4, 3600), "ai_reach": (10, 3600),
     "generate_drafts": (20, 3600), "citation_analyze": (10, 3600), "mentions_scan": (12, 3600),
     "local_rank": (12, 3600), "suggest_prompts": (12, 3600), "suggest_keywords": (12, 3600),
     "keyword_research": (8, 3600), "ingest_gbp_reviews": (6, 3600),

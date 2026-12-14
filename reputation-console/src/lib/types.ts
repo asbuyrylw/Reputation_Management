@@ -2179,3 +2179,25 @@ export interface Advisor {
   briefing: string;
   generated_at: string;
 }
+
+
+// Phase 5: can the AI engines reach the published content (GET /businesses/{id}/ai-reach)
+export interface AiReachBot {
+  kind: "search" | "user" | "training" | string;
+  robots_allowed: boolean;
+  robots_blocked_paths: string[];
+  firewall_status: number | null;
+  firewall_blocked: boolean;
+  reachable: boolean;
+}
+export interface AiReachProblem { scope: string; severity: "high" | "medium" | "low" | "decision" | string; problem: string; fix: string; url?: string }
+export interface AiReach {
+  checked_at?: string;
+  site?: { root?: string; llms_txt_status?: number | null; sitemap_status?: number | null; content_signals?: Record<string, string>; bots?: Record<string, AiReachBot> };
+  pages?: { url: string; status: number | null; live: boolean; noindex: boolean; canonical_elsewhere: boolean; google_indexed?: boolean | null }[];
+  summary?: {
+    search_bots_blocked: string[]; user_bots_blocked: string[]; training_bots_blocked: string[];
+    pages_total: number; pages_live: number; pages_indexable: number; pages_google_indexed: number;
+    problems: AiReachProblem[];
+  };
+}

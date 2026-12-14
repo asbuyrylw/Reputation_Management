@@ -10,6 +10,7 @@ import { SecHead, progressPct } from "@/components/DashboardV2";
 import { JobProgressBanner } from "@/components/JobProgressBanner";
 import { RunJobButton } from "@/components/RunJobButton";
 import { SearchPerformanceCard } from "@/components/SearchPerformanceCard";
+import { AiReachCard } from "@/components/AiReachCard";
 import { AiCrawlerReadinessCard } from "@/components/AiCrawlerReadinessCard";
 import { KeywordsToWinPanel } from "@/components/KeywordsToWinPanel";
 import { ReputationSignalsPanel } from "@/components/ReputationSignalsPanel";
@@ -595,6 +596,7 @@ export default function SeoOverviewPage() {
 
         {/* real Google clicks + content-earned traffic (kept from the info-flow view) */}
         <SearchPerformanceCard businessId={businessId} />
+        <AiReachCard businessId={businessId} />
         <OurContentImpactLine impact={impact.data} />
 
         {/* Supporting detail — collapsed by default; deep dives live in the Search & SEO hub tabs. */}

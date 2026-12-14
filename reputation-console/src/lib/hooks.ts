@@ -119,6 +119,7 @@ import type {
   ImpactReport,
   RoiForecast,
   LlmsTxt,
+  AiReach,
   SchemaVerify,
   Location,
 } from "./types";
@@ -1892,6 +1893,10 @@ export function useRoiForecast(businessId: number | null) {
 // =====================================================================================
 // AI-crawler readiness (SEO) — generated llms.txt + schema.org coverage verification.
 // =====================================================================================
+export function useAiReach(businessId: number | null) {
+  return useApiQuery<AiReach>(["ai-reach", businessId], base(businessId, "/ai-reach"));
+}
+
 export function useLlmsTxt(businessId: number | null) {
   return useApiQuery<LlmsTxt>(["llms-txt", businessId], base(businessId, "/llms-txt"));
 }
