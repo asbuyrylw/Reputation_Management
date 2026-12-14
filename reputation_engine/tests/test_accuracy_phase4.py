@@ -203,3 +203,34 @@ def test_root_cause_job_exists_and_chains_into_the_replan():
     assert "root_cause" in jobs.JOB_DISPATCH
     assert job_deps.TRIGGER_DOWNSTREAM["root_cause"] == ["gap_model"]
     assert "root_cause" not in job_deps.SETUP_PIPELINE        # paid: manual only, never auto-run
+
+
+def test_gap_schema_lists_root_cause_on_every_planned_section():
+    from rep_engine import ai_state_audit as a
+    p = a._gap_system("")
+    for shape in ("{topic, asset_type, why, root_cause}", "{claim, where_to_get_it, root_cause}",
+                  "recommendation, why, root_cause}"):
+        assert shape in p
+    assert "KEEP every item's 'root_cause'" in a._gap_critic_system("")
+
+
+@requires_db
+def test_sync_plan_cleans_old_pending_tasks_and_carries_root_cause(fresh_schema):
+    from rep_engine import tracking
+    conn = fresh_schema
+    bid = conn.execute("INSERT INTO businesses (name, domain, goal, contested_terms, geo) "
+                       "VALUES ('Acme','a.com','g','MLM, recruitment','Dayton OH') RETURNING id").fetchone()["id"]
+    old = conn.execute("INSERT INTO work_orders (business_id, title, capability, instruction, status) "
+                       "VALUES (%s,'Create content: Acme legitimate','content_writing',"
+                       "'Write about Acme. Explain it is not an MLM. Mention recruitment.','pending') RETURNING id",
+                       (bid,)).fetchone()["id"]
+    done = conn.execute("INSERT INTO work_orders (business_id, title, capability, instruction, status) "
+                        "VALUES (%s,'Old MLM note','content_writing','x','done') RETURNING id", (bid,)).fetchone()["id"]
+    conn.execute("INSERT INTO strategy_plans (business_id, plan) VALUES (%s,%s)", (bid, json.dumps({"work_orders": []})))
+    conn.commit()
+    out = tracking.sync_plan(bid)
+    assert out["contested_cleaned"] == 1
+    r = conn.execute("SELECT title, instruction FROM work_orders WHERE id=%s", (old,)).fetchone()
+    assert not g.find(r["title"] + " " + r["instruction"], TERMS, income=False)
+    assert "Write about Acme." in r["instruction"]
+    assert conn.execute("SELECT title FROM work_orders WHERE id=%s", (done,)).fetchone()["title"] == "Old MLM note"
