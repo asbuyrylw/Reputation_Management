@@ -6,6 +6,7 @@
 
 import Link from "next/link";
 import { useRoadmap, useApprovalQueue, useContentDrafts, useMentions } from "@/lib/hooks";
+import { impactText, impactTitle } from "@/lib/impact";
 import { Card, PageHeader } from "@/components/ui";
 
 const DRAFT_TERMINAL = new Set(["approved", "published", "rejected"]);
@@ -106,7 +107,9 @@ export function OperatorHome({ businessId, onViewOwner }: { businessId: number |
                   <div className="truncate text-sm font-semibold text-slate-900">{t.title}</div>
                   {t.why && <div className="truncate text-xs text-slate-500">{t.why}</div>}
                 </div>
-                <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">+{Math.round(t.expected_points)} pts</span>
+                {impactText(t.expected_points, t.basis) && (
+                  <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600" title={impactTitle(t.basis)}>{impactText(t.expected_points, t.basis)}</span>
+                )}
               </li>
             ))}
           </ol>
