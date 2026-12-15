@@ -13,6 +13,7 @@ import { Badge, Button, EmptyState, ToneBar } from "@/components/primitives";
 import { JobProgressBanner } from "@/components/JobProgressBanner";
 import { DirectoryCitationsSection } from "@/components/DirectoryCitationsSection";
 import type { WorkOrder, ProgressNote, ContentDraft, Asset, ActionTaken, RoadmapItem } from "@/lib/types";
+import { IMPACT_HIGH, IMPACT_MEDIUM, SCORE_UPDATES_NOTE, impactText, impactTitle } from "@/lib/impact";
 import { DRAFTABLE, CONTENT_CAPS } from "@/lib/content";   // single shared content-capability sets (see content.ts)
 
 // The draft/asset a task produced, as a small deep-linked status (the execution narrative:
@@ -286,6 +287,10 @@ function WorkOrderCard({ wo, businessId, canEdit, onStatus, draft, asset }: { wo
           ) : (
             <div className="text-[13px] leading-relaxed text-slate-700">{wo.instruction}</div>
           )}
+          {setSubs.isError && <p role="alert" className="mt-1.5 text-xs text-rose-600">That step wasn’t saved. Please try again.</p>}
+          {canEdit && bullets && !isDone && subs.length > 0 && subs.every((s) => s.done) && (
+            <p className="mt-1.5 text-xs font-medium text-emerald-700">All steps are ticked. Choose “Mark done” below to finish the task.</p>
+          )}
         </div>
       )}
 
@@ -331,9 +336,9 @@ function WorkOrderCard({ wo, businessId, canEdit, onStatus, draft, asset }: { wo
 
       {/* predicted impact + owner / dates */}
       <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
-        {wo.predicted_ai_points != null && wo.predicted_ai_points > 0 && (
-          <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700" title={`AI-score estimate (${wo.predicted_basis || "estimate"})`}>
-            ≈ +{wo.predicted_ai_points} AI pts
+        {impactText(wo.predicted_ai_points, wo.predicted_basis) && (
+          <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700" title={impactTitle(wo.predicted_basis)}>
+            {impactText(wo.predicted_ai_points, wo.predicted_basis)}
           </span>
         )}
         {wo.predicted_seo_impact && wo.predicted_seo_impact !== "—" && (
@@ -666,15 +671,9 @@ function dueBucket(target: string | null | undefined): { key: string; label: str
 const BASIS_CAPTION: Record<string, string> = {
   "this client": "based on what's worked for you",
   "cross-client": "across clients",
-  "industry baseline": "industry baseline",
+  "industry baseline": "our estimate",
 };
 const basisCaption = (b?: string | null) => (b ? BASIS_CAPTION[b] ?? b : "");
-
-// Short "High impact · quick win" style label derived from impact_score + effort.
-function impactLabel(item: RoadmapItem): string {
-  const tier = item.impact_score >= 6 ? "High impact" : item.impact_score >= 3 ? "Solid impact" : "Steady impact";
-  return item.effort <= 1 ? `${tier} · quick win` : tier;
-}
 
 // One "Today's focus" item: title + area/platform badge + impact + basis + one-click act.
 function FocusItem({
@@ -695,11 +694,11 @@ function FocusItem({
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge tone="indigo">{areaLbl}</Badge>
         {platform && <Badge tone="slate">{platform}</Badge>}
-        <span className="text-[11px] font-semibold text-indigo-700">{impactLabel(item)}</span>
+        {item.effort <= 1 && <span className="text-[11px] font-semibold text-indigo-700">Quick win</span>}
       </div>
       <div className="mt-1.5 text-sm font-bold text-slate-900">{item.title}</div>
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500">
-        {item.expected_points > 0 && <span className="font-medium text-emerald-700">≈ +{item.expected_points} AI pts</span>}
+        {impactText(item.expected_points, item.basis) && <span className="font-medium text-emerald-700" title={impactTitle(item.basis)}>{impactText(item.expected_points, item.basis)}</span>}
         {basisCaption(item.basis) && <span className="text-slate-400">{basisCaption(item.basis)}</span>}
       </div>
       {item.why && <div className="mt-1 text-xs text-slate-600">{item.why}</div>}
@@ -870,7 +869,7 @@ export default function WorkOrdersPage() {
     { key: "type", label: "Type", width: 150, defaultHidden: true, sortValue: (w) => w.capability ?? "",
       render: (w) => <span className="text-xs text-slate-500">{capLabel(w.capability ?? "")}</span> },
     { key: "impact", label: "Impact", width: 100, align: "right", sortValue: (w) => w.predicted_ai_points ?? -1,
-      render: (w) => <span className="text-xs font-semibold text-emerald-700">{w.predicted_ai_points != null && w.predicted_ai_points > 0 ? `+${w.predicted_ai_points.toFixed(1)}` : "—"}</span> },
+      render: (w) => <span className="text-xs font-semibold text-emerald-700">{impactText(w.predicted_ai_points, w.predicted_basis) ?? "—"}</span> },
   ];
   const grid = (rows: WorkOrder[], cols: DataGridColumn<WorkOrder>[] = woColumns) => (
     <DataGrid columns={cols} rows={rows} getId={(w) => w.id} storageKey="work-orders"
@@ -959,6 +958,11 @@ export default function WorkOrdersPage() {
         subtitle="The one place for what to do — your tasks, ranked by impact, assigned, scheduled, and tracked. Add more from “Do this next.”"
       />
       <JobProgressBanner businessId={businessId} className="mb-4" />
+      {setStatus.isError ? (
+        <p role="alert" className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">That change wasn’t saved. Please try again.</p>
+      ) : setStatus.isSuccess && ["done", "verified"].includes(setStatus.variables?.status ?? "") ? (
+        <p role="status" className="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Saved as done. {SCORE_UPDATES_NOTE}</p>
+      ) : null}
 
       {/* Today's focus — the top 3 impact-ranked tasks ("what should I do today?"). Shown in
           both Fast and Deep mode; it's the heart of the hub. */}
@@ -1070,7 +1074,7 @@ export default function WorkOrdersPage() {
                 <FilterSelect label="Focus" value={filters.focus} onChange={(v) => setFilters((f) => ({ ...f, focus: v }))}
                   options={[["all", "AI + SEO"], ["ai", "AI visibility"], ["seo", "SEO"]]} />
                 <FilterSelect label="Impact" value={filters.impact} onChange={(v) => setFilters((f) => ({ ...f, impact: v }))}
-                  options={[["all", "Any"], ["1", "1+ AI pts"], ["3", "3+ AI pts"], ["5", "5+ AI pts"], ["10", "10+ AI pts"]]} />
+                  options={[["all", "Any"], [String(IMPACT_MEDIUM), "Medium and up"], [String(IMPACT_HIGH), "High"]]} />
                 {distinctGaps.length > 0 && (
                   <FilterSelect label="Gap" value={filters.gap} onChange={(v) => setFilters((f) => ({ ...f, gap: v }))}
                     options={[["all", "Any gap"], ...distinctGaps.map((g) => [g, g] as [string, string])]} />
@@ -1095,7 +1099,7 @@ export default function WorkOrdersPage() {
             ) : (
               <EmptyState
                 title="No ranked tasks yet"
-                why="The priority view ranks your open tasks by predicted impact (points ÷ effort)."
+                why="The priority view ranks your open tasks by estimated impact and effort."
                 produces="Run an audit so the engine can score each task, then they’ll appear here best-first."
               />
             )

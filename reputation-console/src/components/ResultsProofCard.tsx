@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useImpactReport, useRoiForecast } from "@/lib/hooks";
 import type { ImpactMetricDelta, ImpactReport, RoiForecast } from "@/lib/types";
 import { Card, CardSkeleton } from "./ui";
+import { isMeasured, SCORE_UPDATES_NOTE } from "@/lib/impact";
 import { repScore } from "@/lib/repScore";
 
 // The task board doesn't yet read an area filter from the query string, so every
@@ -128,6 +129,21 @@ const capLabel = (c: string) => CAP_LABELS[c] ?? c.charAt(0).toUpperCase() + c.s
 function RoiPanel({ forecast, currentScore }: { forecast: RoiForecast | undefined; currentScore?: number | null }) {
   if (!forecast) return null;
   const top = [...forecast.by_capability].sort((a, b) => b.predicted_points - a.predicted_points).slice(0, 5);
+  // A projection needs measured results. Until every contributing task type has them, the sum is our own
+  // per-task estimates added up, and it would promise a score ("100/100") nobody has evidence for.
+  if (!forecast.by_capability.length || !forecast.by_capability.every((r) => r.predicted_points <= 0 || isMeasured(r.basis))) {
+    return (
+      <div className="text-sm leading-relaxed text-slate-600">
+        <p className="font-semibold text-slate-900">No projection yet</p>
+        <p className="mt-1">
+          {forecast.open_tasks} open task{forecast.open_tasks === 1 ? "" : "s"} in the plan. We’ll project a score once your own audits show
+          which kinds of work move it.
+        </p>
+        <p className="mt-2 text-xs text-slate-500">{SCORE_UPDATES_NOTE}</p>
+        <Link href={WORK_ORDERS_HREF} className="mt-3 inline-block font-medium text-indigo-600 hover:underline">See the tasks →</Link>
+      </div>
+    );
+  }
   // Projected score is bounded — you can't gain past 100. The backend caps predicted_points at the
   // remaining headroom; we clamp here too so the headline figure is always sane (never "+114").
   const cur = currentScore ?? null;

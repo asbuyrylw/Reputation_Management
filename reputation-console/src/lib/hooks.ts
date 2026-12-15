@@ -550,7 +550,8 @@ export function useSetWorkOrderStatus(businessId: number | null) {
       // only applies it for done/verified, so omitting it is safe.
       completed_on: completed_on ?? null,
     }),
-    [["work-orders", businessId], ["dashboard", businessId], ["actions-taken", businessId], ["task-impact", businessId]],
+    [["work-orders", businessId], ["roadmap", businessId], ["roi-forecast", businessId], ["dashboard", businessId],
+      ["actions-taken", businessId], ["task-impact", businessId]],
   );
 }
 

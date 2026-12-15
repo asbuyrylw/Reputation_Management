@@ -379,7 +379,7 @@ export function TwoFronts({ ai, seo }: { ai: FrontData; seo: FrontData }) {
   );
 }
 
-export type ActionItem = { rank: number; impact: number | null; title: string; desc: string; cat: string; href?: string };
+export type ActionItem = { rank: number; impact: string | null; impactTitle?: string; title: string; desc: string; cat: string; href?: string };
 
 export function DoThisNext({ actions, approvalsCount, openTasksCount }: {
   actions: ActionItem[]; approvalsCount: number; openTasksCount: number;
@@ -399,7 +399,7 @@ export function DoThisNext({ actions, approvalsCount, openTasksCount }: {
           <Link key={a.rank} href={a.href ?? "/content/work-orders"} className="flex flex-col rounded-[16px] border border-line bg-card p-[18px] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_16px_-6px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-0.5 hover:border-indigo hover:shadow-[0_2px_4px_rgba(15,23,42,0.05),0_12px_32px_-10px_rgba(15,23,42,0.14)]">
             <div className="mb-2.5 flex items-center justify-between">
               <div className="grid h-6 w-6 place-items-center rounded-lg bg-ink font-mono text-[12px] font-semibold text-white">{a.rank}</div>
-              {a.impact != null && <span className="rounded-full bg-good-bg px-2 py-0.5 font-mono text-[11px] font-semibold text-good">≈ +{a.impact.toFixed(1)} pts</span>}
+              {a.impact != null && <span className="rounded-full bg-good-bg px-2 py-0.5 text-[11px] font-semibold text-good" title={a.impactTitle}>{a.impact}</span>}
             </div>
             <h3 className="mb-1.5 text-[15px] font-semibold leading-snug tracking-[-0.01em] text-ink">{a.title}</h3>
             <p className="mb-3 text-[13px] leading-relaxed text-ink-3">{a.desc}</p>

@@ -24,6 +24,7 @@ import VisibilityTrendChart from "@/components/VisibilityTrendChart";
 import { PrimaryChallengeCard } from "@/components/PrimaryChallengeCard";
 import { Card, PageHeader, Spinner } from "@/components/ui";
 import { EmptyState } from "@/components/primitives";
+import { impactText, impactTitle } from "@/lib/impact";
 import { isScored, repScore, dashboardScore, changeText } from "@/lib/repScore";
 import type { SeriesPoint, Business, Challenge } from "@/lib/types";
 
@@ -193,7 +194,8 @@ export default function DashboardPage() {
       const w = woById.get(item.wo_id)!;
       return {
         rank: i + 1,
-        impact: item.expected_points ?? null,
+        impact: impactText(item.expected_points, item.basis),
+        impactTitle: impactTitle(item.basis),
         title: item.title || w.title || "Untitled task",
         desc: (w.why_helps_ai_rep || w.why_helps_seo || item.why || w.instruction || "A prioritized move in your plan.").slice(0, 130),
         cat: [item.area, item.expected_points > 0 ? "AI" : item.seo_impact ? "SEO" : null].filter(Boolean).join(" · ") || "Task",

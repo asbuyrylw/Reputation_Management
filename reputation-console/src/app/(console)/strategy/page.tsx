@@ -18,6 +18,7 @@ import { TableContainer, Th, Td } from "@/components/content/TableContainer";
 import { DataGrid, type DataGridColumn } from "@/components/DataGrid";
 import { EmptyState } from "@/components/primitives";
 import { repScore, dashboardScore } from "@/lib/repScore";
+import { impactText, impactTitle } from "@/lib/impact";
 import type { StrategyGroup } from "@/lib/types";
 
 type Json = Record<string, unknown>;
@@ -244,7 +245,7 @@ export default function StrategyPage() {
                 <tr key={w.wo_id}>
                   <Td><Link href={`/content/work-orders#wo-${w.wo_id}`} className="font-semibold text-ink hover:text-indigo hover:underline">{w.title || "Untitled task"}</Link></Td>
                   <Td>{w.area ? <span className="rounded-[5px] border border-line-2 bg-paper px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-2">{w.area}</span> : "—"}</Td>
-                  <Td>{w.expected_points ? <span className="font-mono font-semibold text-good">+{w.expected_points.toFixed(1)}</span> : "—"}</Td>
+                  <Td><span className="font-semibold text-good" title={impactTitle(w.basis)}>{impactText(w.expected_points, w.basis) ?? "—"}</span></Td>
                 </tr>
               ))}
             </tbody>

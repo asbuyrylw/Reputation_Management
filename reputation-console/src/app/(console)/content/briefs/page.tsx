@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useBusiness } from "@/lib/business";
 import { useProductionBriefs, useWorkOrders, useContentDrafts, useAssets, useGenerateDraftForWo, useTopicalAuthority, useKeywordIntent, useSetBriefStatus, useContentBrief, useGenerateContentBatch, useTargetKeywords, useRenderRichMediaVideo, useAtomizeDraft } from "@/lib/hooks";
 import { CONTENT_CAPS, DRAFTABLE, CAP_LABEL, contentToProduce } from "@/lib/content";
+import { impactText, impactTitle } from "@/lib/impact";
 import { downloadCsv } from "@/lib/download";
 import { Button, Card, Chip, PageHeader, Spinner } from "@/components/ui";
 import { SecHead } from "@/components/DashboardV2";
@@ -278,8 +279,8 @@ function ContentItem({ wo, draft, asset, businessId, canEdit }: {
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded bg-line px-1.5 py-0.5 text-[11px] font-medium text-ink-3">{CAP_LABEL[wo.capability ?? ""] ?? humanize(wo.capability ?? "Content")}</span>
         <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${stage.cls}`}>{stage.label}</span>
-        {wo.predicted_ai_points != null && wo.predicted_ai_points > 0 && (
-          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">≈ +{wo.predicted_ai_points} AI pts</span>
+        {impactText(wo.predicted_ai_points, wo.predicted_basis) && (
+          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700" title={impactTitle(wo.predicted_basis)}>{impactText(wo.predicted_ai_points, wo.predicted_basis)}</span>
         )}
       </div>
       <div className="mt-1.5 text-sm font-semibold text-ink">{wo.title}</div>
