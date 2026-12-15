@@ -36,7 +36,29 @@ _INCOME_RE = re.compile(
     r"|six[- ]figure (?:income|earnings|salary)|seven[- ]figure (?:income|earnings)"
     r"|passive income|residual income|financial freedom|unlimited (?:income|earning))"
 )
+# Recruiting-pay link (owner, 2026-12-15): "Recruitment isn't bad it's how we talk about it so don't
+# mention how your pay reflects on the number of people recruited". Recruiting and careers may be
+# described; a sentence that ties pay, bonuses, commissions or income to recruiting (or to how many
+# people someone brings in) is the pyramid signal and is treated like an income claim.
+_PAY = r"(?:earn\w*|mak(?:e|es|ing)|made|paid|pay(?:s|check)?|bonus(?:es)?|commissions?|overrides?|income|compensat\w*|money)"
+_RECRUITING = (r"(?:recruit\w*|sign[\s-]?ups?|bring(?:s|ing)? in|sign(?:s|ing)? up|enroll\w*|sponsor\w*|"
+               r"(?:new\s+)?(?:people|agents|members|reps|recruits)\s+(?:you|they|he|she)\s+(?:bring|sign|enroll|recruit)\w*)")
+_RECRUIT_PAY_RE = re.compile(
+    r"(?i)\b(?:"
+    + _PAY + r"\b[^.!?\n]{0,50}?\b(?:for|per|on|from|by|with)\s+(?:each|every|the number of|how many|all the)?\s*"
+    r"(?:\w+\s+){0,3}?" + _RECRUITING
+    + r"|" + _PAY + r"[^.!?\n]{0,40}?\b(?:based on|tied to|depends? on|grows? with|linked to|scales? with)\b[^.!?\n]{0,40}?" + _RECRUITING
+    + r"|" + _RECRUITING + r"\b[^.!?\n]{0,60}?\bthe more (?:you |they |he |she )?(?:earn|make|get paid)"
+    + r"|the more (?:people|agents|members|reps|recruits|team members)\b[^.!?\n]{0,40}?" + _PAY
+    + r"|recruit\w*[\s-]+(?:bonus(?:es)?|commissions?|overrides?|income|pay)"
+    + r")"
+)
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+
+def _money_claim(s: str) -> Optional[re.Match]:
+    """An income claim or a recruiting-pay link in one sentence."""
+    return _INCOME_RE.search(s) or _RECRUIT_PAY_RE.search(s)
 
 
 def terms_from(contested: Optional[str]) -> list[str]:
@@ -99,7 +121,9 @@ def policy_clause(terms: list[str]) -> str:
         "Instead describe affirmatively and specifically what the business IS: its licensed services, "
         "parent company and credentials, its people, how it serves clients, its community work, and "
         "verifiable proof (reviews, registrations, third-party coverage). Make NO income, earnings or "
-        "compensation claims of any kind. "
+        "compensation claims of any kind. Careers and recruiting may be described (the role, training, "
+        "licensing, support), but never say or imply that pay, bonuses, commissions or income depend on "
+        "recruiting or on how many people someone brings in. "
     )
 
 
@@ -117,6 +141,8 @@ def find(text: str, terms: list[str], *, income: bool = True) -> list[dict]:
             if income:
                 for m in _INCOME_RE.finditer(s):
                     hits.append({"kind": "income_claim", "match": m.group(0), "sentence": s.strip()})
+                for m in _RECRUIT_PAY_RE.finditer(s):
+                    hits.append({"kind": "recruit_pay", "match": m.group(0), "sentence": s.strip()})
     return hits
 
 
@@ -128,7 +154,7 @@ def strip(text: str, terms: list[str], *, income: bool = True) -> tuple[str, int
     pat = _pattern(terms)
 
     def bad(s: str) -> bool:
-        return bool((pat is not None and pat.search(s)) or (income and _INCOME_RE.search(s)))
+        return bool((pat is not None and pat.search(s)) or (income and _money_claim(s)))
 
     out, removed = [], 0
     for line in text.split("\n"):
@@ -165,7 +191,8 @@ def enforce(text: str, terms: list[str], *,
             "Remove every mention of these words/phrases and anything that denies, rebuts, compares to "
             f"or hints at them: {', '.join(terms)}. Rewrite those passages to state affirmatively what "
             "the business is and does, with specific verifiable facts. Do not add new claims.",
-            "Remove any income, earnings or compensation claim.",
+            "Remove any income, earnings or compensation claim, and any sentence that ties pay to "
+            "recruiting or to how many people someone brings in.",
         ]
         try:
             new = rewrite(text, fixes)
