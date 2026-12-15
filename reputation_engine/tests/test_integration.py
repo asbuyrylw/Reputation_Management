@@ -84,7 +84,7 @@ def test_batch_scoring_defers_scores_not_failures(fresh_schema, monkeypatch):
     monkeypatch.setattr(m, "active_engines", lambda: [GoodEngine()])
     scored: list = []
     monkeypatch.setattr(m, "score_answer",
-                        lambda b, p, a: scored.append(1) or {"sentiment": "positive", "goal_alignment": 0.7})
+                        lambda b, p, a: scored.append(p) or {"sentiment": "positive", "goal_alignment": 0.7})
     monkeypatch.setenv("AUDIT_BATCH_SCORING", "1")
 
     run_id = m.audit(bid)
@@ -92,7 +92,8 @@ def test_batch_scoring_defers_scores_not_failures(fresh_schema, monkeypatch):
     assert len(rows) > 0
     assert all(r["failed"] is False for r in rows)          # deferred, not failed
     assert all(r["goal_alignment"] is None for r in rows)   # unscored -> batch fills later
-    assert scored == []                                     # inline scoring skipped
+    # inline scoring skipped -- except the one name-only check, which is never stored in `answers`
+    assert scored == ["What is Acme Co?"]
 
 
 @requires_db

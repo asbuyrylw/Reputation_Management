@@ -893,6 +893,7 @@ export interface CompareResult {
 export interface CustomPrompt {
   id: number;
   prompt: string;
+  asked_as?: string; // the wording the audit uses (city or industry added)
   topic: string;
   tags: string;
   enabled: boolean;

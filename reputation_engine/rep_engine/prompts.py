@@ -89,7 +89,10 @@ def list_prompts(business_id: int) -> list[dict]:
             "FROM custom_prompts WHERE business_id=%s ORDER BY enabled DESC, id",
             (business_id,),
         ).fetchall()
-    return [dict(r) for r in rows]
+        biz = conn.execute("SELECT name, geo, industry, services FROM businesses WHERE id=%s", (business_id,)).fetchone()
+    from . import anchored_prompts
+    # asked_as: the wording the audit uses (city or industry added), i.e. the text stored in `answers`.
+    return [{**dict(r), "asked_as": anchored_prompts.anchor(r["prompt"].strip(), dict(biz or {}))} for r in rows]
 
 
 def add_prompt(business_id: int, prompt: str, topic: str = "", tags: str = "",
