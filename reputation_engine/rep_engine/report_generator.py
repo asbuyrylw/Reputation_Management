@@ -55,11 +55,12 @@ RUST = "8A3B2E"
 
 def _run_series(conn, business_id: int) -> list:
     runs = conn.execute(
-        "SELECT id, finished_at, fingerprint FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
+        "SELECT id, finished_at, fingerprint, name_check FROM audit_runs WHERE business_id=%s AND kind='ai_audit' "
         "AND finished_at IS NOT NULL AND status='complete' AND COALESCE(mode,'full')<>'fast' ORDER BY id ASC", (business_id,),
     ).fetchall()
     series = []
-    prev_cells, prev_fp = None, None
+    prev_cells, prev_fp, prev_ver = None, None, None
+    from . import audit_runs as _ar
     _b = conn.execute("SELECT name FROM businesses WHERE id=%s", (business_id,)).fetchone()
     biz_name = (_b or {}).get("name") or ""
     for r in runs:
@@ -76,7 +77,10 @@ def _run_series(conn, business_id: int) -> list:
         # audit over the (prompt, engine) cells BOTH measured, plus what changed in the setup.
         cells = _ss.run_cells(conn, r["id"])
         fp = _run_fingerprint(conn, r)
+        ver = _ar.battery_version(r["fingerprint"])
         series.append({
+            "new_baseline": prev_ver is not None and ver != prev_ver,
+            "name_check": r["name_check"],
             "run_id": r["id"],
             "date": r["finished_at"].date().isoformat() if r["finished_at"] else "",
             "goal_alignment": float(m["ga"]) if m["ga"] is not None else None,
@@ -89,8 +93,14 @@ def _run_series(conn, business_id: int) -> list:
             "change": _ss.compare(prev_cells, cells) if prev_cells is not None else None,
             "setup_changes": _ss.fingerprint_changes(prev_fp, fp) if prev_fp is not None else [],
         })
-        prev_cells, prev_fp = cells, fp
+        prev_cells, prev_fp, prev_ver = cells, fp, ver
     return series
+
+
+def _since_baseline(series: list) -> list:
+    """The audits since the questions were last reworded -- the only ones whose scores compare."""
+    starts = [i for i, s in enumerate(series) if s.get("new_baseline")]
+    return series[starts[-1]:] if starts else series
 
 
 def _run_fingerprint(conn, run: dict) -> dict:
@@ -214,6 +224,7 @@ def _load(business_id: int) -> dict:
 
 
 def _trend_chart(series: list):
+    series = _since_baseline(series)
     if len(series) < 2:
         return None
     import matplotlib
@@ -727,7 +738,12 @@ def generate(business_id: int) -> str:
             body(f"Prepared by {_brand}.", italic=True)
     except Exception:  # noqa: BLE001
         pass
+    _restarted = len(_since_baseline(series)) < len(series)
+    series = _since_baseline(series)
     n_runs = len(series)
+    if _restarted:
+        body("The audit questions were improved to say which business is meant, so scores are compared "
+             "from that audit on, not with earlier ones.", italic=True)
     if n_runs >= 2:
         first, last = series[0], series[-1]
         # round to the data's precision (goal_alignment is NUMERIC(4,2)) so the

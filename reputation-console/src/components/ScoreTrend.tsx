@@ -10,8 +10,8 @@ import { repScore } from "@/lib/repScore";
 
 export function ScoreTrend({ series, goal, projected }: { series: SeriesPoint[]; goal?: number | null; projected?: number | null }) {
   const pts = series
-    .map((s) => ({ date: s.date, score: repScore(s.goal_alignment) }))
-    .filter((p): p is { date: string; score: number } => p.score != null);
+    .map((s) => ({ date: s.date, score: repScore(s.goal_alignment), fresh: s.new_baseline === true }))
+    .filter((p): p is { date: string; score: number; fresh: boolean } => p.score != null);
 
   // Interactive hover: index of the point the pointer is over (null = none).
   const [hover, setHover] = useState<number | null>(null);
@@ -31,10 +31,13 @@ export function ScoreTrend({ series, goal, projected }: { series: SeriesPoint[];
   const lastX = W - P - rightPad;
   const xs = pts.map((_, i) => P + (i * (lastX - P)) / (pts.length - 1));
   const y = (v: number) => H - P - (v / 100) * (H - 2 * P);
-  const d = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${xs[i].toFixed(1)} ${y(p.score).toFixed(1)}`).join(" ");
+  const d = pts.map((p, i) => `${i === 0 || p.fresh ? "M" : "L"} ${xs[i].toFixed(1)} ${y(p.score).toFixed(1)}`).join(" ");
   const last = pts[pts.length - 1];
   const first = pts[0];
-  const rising = last.score >= first.score;
+  // Compare only with audits that asked the same questions: start from the latest reworded audit.
+  let start = 0;
+  pts.forEach((p, i) => { if (p.fresh) start = i; });
+  const rising = last.score >= pts[start].score;
   // Even hit bands so hovering anywhere near a point selects it.
   const bandW = (lastX - P) / (pts.length - 1);
 
@@ -52,6 +55,12 @@ export function ScoreTrend({ series, goal, projected }: { series: SeriesPoint[];
             <text x={P} y={y(goal) - 4} className="fill-emerald-700 text-[10px]">Goal {goal}</text>
           </>
         )}
+        {pts.map((p, i) => p.fresh && i > 0 && (
+          <g key={`fresh-${i}`}>
+            <line x1={(xs[i - 1] + xs[i]) / 2} x2={(xs[i - 1] + xs[i]) / 2} y1={P} y2={H - P} stroke="#6366f1" strokeWidth={1} strokeDasharray="3 3" />
+            <text x={(xs[i - 1] + xs[i]) / 2 - 4} y={P - 6} textAnchor="end" className="fill-indigo-600 text-[10px]">Questions improved: new starting point</text>
+          </g>
+        ))}
         <path d={d} fill="none" stroke={rising ? "#16a34a" : "#dc2626"} strokeWidth={2.5} />
         {pts.map((p, i) => (
           <circle key={i} cx={xs[i]} cy={y(p.score)} r={3} fill={rising ? "#16a34a" : "#dc2626"} />

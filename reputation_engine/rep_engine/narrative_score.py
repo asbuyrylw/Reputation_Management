@@ -159,6 +159,8 @@ def trend(business_id: int) -> dict:
             "FROM narrative_scores ns LEFT JOIN audit_runs r ON r.id=ns.run_id "
             "WHERE ns.business_id=%s ORDER BY ns.run_id", (business_id,),
         ).fetchall()
+        from . import audit_runs as _ar
+        comparable = len(_ar.same_baseline(conn, [{"id": r["run_id"]} for r in rows[-2:]])) == 2
     series = [{"run_id": r["run_id"], "date": r["date"], "score": float(r["score"]) if r["score"] is not None else None,
                "desired_pct": float(r["desired_pct"]) if r["desired_pct"] is not None else None,
                "contested_pct": float(r["contested_pct"]) if r["contested_pct"] is not None else None,
@@ -167,7 +169,7 @@ def trend(business_id: int) -> dict:
               for r in rows]
     latest = series[-1] if series else None
     delta = None
-    if len(series) >= 2 and series[-1]["score"] is not None and series[-2]["score"] is not None:
+    if comparable and series[-1]["score"] is not None and series[-2]["score"] is not None:
         delta = round(series[-1]["score"] - series[-2]["score"], 1)
     return {"latest": latest, "delta": delta, "series": series}
 

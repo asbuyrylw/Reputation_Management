@@ -202,6 +202,15 @@ def measure_batch(business_id: int, batch_id: int) -> dict:
                            (batch_id, run["id"])).fetchone()
         if dup:
             return {"already_measured": True, "batch_id": batch_id, "run_after": run["id"], "impact_id": dup["id"]}
+        # Reworded questions: the baseline averaged questions this audit no longer asks, so the two
+        # averages would cover different questions. Only compare when every one was asked again.
+        from . import audit_runs as _ar
+        if base_run and len(_ar.same_baseline(conn, [{"id": base_run}, {"id": run["id"]}])) < 2:
+            asked = {r["prompt"] for r in conn.execute(
+                "SELECT DISTINCT prompt FROM answers WHERE run_id=%s", (run["id"],)).fetchall()}
+            if not set(prompts) <= asked:
+                return {"pending": True, "batch_id": batch_id, "run_after": run["id"], "new_baseline": True,
+                        "reason": "the audit questions were reworded since this batch's baseline"}
         measured = _cb._cluster_metrics(conn, business_id, run["id"], prompts)
         # CONTROL (Phase 2.6): the same metric on the questions this batch did NOT target, over the
         # same two audits. A model-wide shift moves both; only the targeted excess is the batch's doing.

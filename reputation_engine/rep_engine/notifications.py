@@ -138,7 +138,7 @@ def check_and_notify(business_id: int, quiet: bool = True) -> dict:
 
     with db() as conn:
         from . import audit_runs
-        runs = audit_runs.recent_full_runs(conn, business_id, limit=2)
+        runs = audit_runs.same_baseline(conn, audit_runs.recent_full_runs(conn, business_id, limit=2))
         # latest completed run's provider-failure info (an AI provider was down/erroring)
         degraded = conn.execute(
             "SELECT id, failed_count, failed_engines FROM audit_runs WHERE business_id=%s "

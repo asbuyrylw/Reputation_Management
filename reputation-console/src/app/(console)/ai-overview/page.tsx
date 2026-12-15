@@ -9,7 +9,7 @@ import { ScorePanel, SecHead } from "@/components/DashboardV2";
 import { JobProgressBanner } from "@/components/JobProgressBanner";
 import { Card, PageHeader, Spinner } from "@/components/ui";
 import { EmptyState, DataSection } from "@/components/primitives";
-import { repScore, repBand, dashboardScore } from "@/lib/repScore";
+import { isScored, repScore, repBand, dashboardScore } from "@/lib/repScore";
 import { engineLabel } from "@/lib/engines";
 import type { Challenge, Answer } from "@/lib/types";
 
@@ -91,7 +91,7 @@ export default function AiOverviewPage() {
 
   const s = data.series;
   const latest = s[s.length - 1];
-  const { score, deltaVsLast, ci: scoreCi, change: scoreChange, setupChanges, branded, unbranded, asOf, engines: scoreEngines } = dashboardScore(s);
+  const { newBaseline, nameCheck, score, deltaVsLast, ci: scoreCi, change: scoreChange, setupChanges, branded, unbranded, asOf, engines: scoreEngines } = dashboardScore(s);
   const goalScore = repScore((timeline as Json | undefined)?.dominance_target as number);
   const aiExp = ((timeline as Json | undefined)?.projection as Json | undefined)?.expected as Json | undefined;
   const aiDate = aiExp?.target_date as string | undefined;
@@ -105,7 +105,7 @@ export default function AiOverviewPage() {
     : [];
 
   const worstAnswers: Answer[] = (answers ?? [])
-    .filter((a) => !a.failed && a.goal_alignment != null)
+    .filter(isScored)
     .sort((a, b) => (a.goal_alignment ?? 0) - (b.goal_alignment ?? 0))
     .slice(0, 3);
 
@@ -137,7 +137,7 @@ export default function AiOverviewPage() {
         <div className="space-y-2">
           {/* HERO flipped — score (big) beside "what it means" */}
           <section className="mb-5 grid grid-cols-1 gap-5 lg:grid-cols-[1.5fr_1fr]">
-            <ScorePanel score={score} delta={deltaVsLast} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} ci={scoreCi} change={scoreChange} setupChanges={setupChanges} branded={branded} unbranded={unbranded} asOf={asOf} engines={scoreEngines} />
+            <ScorePanel score={score} delta={deltaVsLast} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} ci={scoreCi} change={scoreChange} setupChanges={setupChanges} branded={branded} unbranded={unbranded} asOf={asOf} engines={scoreEngines} newBaseline={newBaseline} nameCheck={nameCheck} />
             <WhatItMeans challenge={data.challenge} />
           </section>
 
@@ -169,7 +169,7 @@ export default function AiOverviewPage() {
                   <Card key={a.id}>
                     <div className="mb-2.5 flex items-center gap-2">
                       <span className="rounded-[5px] border border-line-2 bg-paper px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-2">{engineLabel(a.engine)}</span>
-                      {sc != null && <span className="font-mono text-[11px] font-semibold text-alert">{sc} / 100 · {a.entity_confusion ? "Wrong business" : a.awareness === false ? "Doesn't know you" : "Unfavorable"}</span>}
+                      {sc != null && <span className="font-mono text-[11px] font-semibold text-alert">{sc} / 100 · {a.awareness === false ? "Doesn't know you" : "Unfavorable"}</span>}
                     </div>
                     <div className="mb-2 text-[16px] font-semibold leading-snug tracking-[-0.01em] text-ink">“{a.prompt}”</div>
                     {a.answer_text && (

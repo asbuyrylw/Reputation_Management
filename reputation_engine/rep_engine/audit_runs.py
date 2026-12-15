@@ -19,6 +19,7 @@ these. Helpers take an open connection (callers are already inside a `with db() 
 """
 from __future__ import annotations
 
+import json
 import re
 
 # Canonical guard fragments -- kept as named constants so the intent is greppable and single-source.
@@ -26,6 +27,36 @@ _AI_FINISHED = "kind='ai_audit' AND finished_at IS NOT NULL AND status='complete
 _FULL = _AI_FINISHED + " AND COALESCE(mode,'full')<>'fast'"
 # `cols` is interpolated into SQL: allow only plain identifiers ("id, finished_at"), never request data.
 _COLS_RE = re.compile(r"[a-z_][a-z0-9_]*(\s*,\s*[a-z_][a-z0-9_]*)*")
+
+
+def battery_version(fingerprint) -> int:
+    """The question-set version a run recorded; runs from before it was recorded are version 1."""
+    if isinstance(fingerprint, str):
+        try:
+            fingerprint = json.loads(fingerprint)
+        except ValueError:
+            fingerprint = None
+    try:
+        return int((fingerprint or {}).get("battery_version") or 1)
+    except (AttributeError, TypeError, ValueError):
+        return 1
+
+
+def same_baseline(conn, runs: list) -> list:
+    """Keep only the runs that asked the SAME version of the questions as the newest one in `runs`
+    (rows with an 'id'; order preserved). Every reader that compares a score ACROSS runs goes through
+    this: when the questions are reworded as a set, the new score is a new starting point, and the
+    difference from the old one is the wording, not progress."""
+    if len(runs) < 2:
+        return list(runs)
+    ids = [r["id"] for r in runs]
+    ver = {r["id"]: battery_version(r["fingerprint"]) for r in conn.execute(
+        "SELECT id, fingerprint FROM audit_runs WHERE id = ANY(%s)", (ids,)).fetchall()}
+    newest = ver.get(max(ids), 1)
+    # contiguous tail only: an old run never rejoins if the wording is later switched back
+    older_other = [i for i in ids if ver.get(i, 1) != newest]
+    cut = max(older_other) if older_other else 0
+    return [r for r in runs if r["id"] > cut]
 
 
 def latest_full_run(conn, business_id: int, *, after: int | None = None) -> int | None:

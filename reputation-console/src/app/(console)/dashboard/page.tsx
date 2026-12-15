@@ -24,7 +24,7 @@ import VisibilityTrendChart from "@/components/VisibilityTrendChart";
 import { PrimaryChallengeCard } from "@/components/PrimaryChallengeCard";
 import { Card, PageHeader, Spinner } from "@/components/ui";
 import { EmptyState } from "@/components/primitives";
-import { repScore, dashboardScore, changeText } from "@/lib/repScore";
+import { isScored, repScore, dashboardScore, changeText } from "@/lib/repScore";
 import type { SeriesPoint, Business, Challenge } from "@/lib/types";
 
 type Json = Record<string, unknown>;
@@ -152,7 +152,7 @@ export default function DashboardPage() {
 
   const s = data.series;
   const latest: SeriesPoint | undefined = s[s.length - 1];
-  const { score, deltaVsLast, ci: scoreCi, change: scoreChange, setupChanges, branded, unbranded, asOf, engines: scoreEngines } = dashboardScore(s);
+  const { newBaseline, nameCheck, score, deltaVsLast, ci: scoreCi, change: scoreChange, setupChanges, branded, unbranded, asOf, engines: scoreEngines } = dashboardScore(s);
   const ct = changeText(scoreChange);
   const goalScore = repScore((timeline as Json | undefined)?.dominance_target as number);
   const goalText = (businesses.find((b) => b.id === businessId)?.goal || "").trim();
@@ -172,7 +172,7 @@ export default function DashboardPage() {
   const aiStart = repScore(((timeline as Json | undefined)?.start_alignment as number | undefined) ?? null);
   const localExpDate = localGoal?.projection?.expected?.target_date ?? undefined;
   const worstAnswers = (answers ?? [])
-    .filter((a) => !a.failed && a.goal_alignment != null)
+    .filter(isScored)
     .sort((a, b) => (a.goal_alignment ?? 0) - (b.goal_alignment ?? 0))
     .slice(0, 2);
 
@@ -308,6 +308,8 @@ export default function DashboardPage() {
             unbranded={unbranded}
             asOf={asOf}
             engines={scoreEngines}
+            newBaseline={newBaseline}
+            nameCheck={nameCheck}
             goalScore={goalScore}
             aiDate={aiDate}
             aiMonths={aiMonths}

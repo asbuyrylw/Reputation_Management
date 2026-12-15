@@ -64,6 +64,11 @@ def build(business_id: int) -> dict:
         if len(runs) < 2:
             return {"ready": False, "reason": "Need at least two completed audits to show movement.",
                     "audits": len(runs)}
+        from . import audit_runs as _ar
+        if len(_ar.same_baseline(conn, runs)) < 2:
+            return {"ready": False, "audits": len(runs), "new_baseline": True,
+                    "reason": "The audit questions were improved, so the latest audit is a new starting "
+                              "point. Movement shows again after the next audit."}
         cur, prev = runs[0], runs[1]
         # actions completed in the window [prev, cur]
         acts = conn.execute(

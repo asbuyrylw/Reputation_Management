@@ -522,8 +522,10 @@ def attribute(business_id: int) -> dict:
             "AND COALESCE(mode,'full')<>'fast' ORDER BY id DESC LIMIT 2",
             (business_id,),
         ).fetchall()
+        from . import audit_runs as _ar
+        runs = _ar.same_baseline(conn, runs)
         if len(runs) < 2:
-            log.info("Need two completed runs to attribute.")
+            log.info("Need two completed runs on the same question set to attribute.")
             return {}
         to_run, from_run = runs[0], runs[1]
         cur, prev = _run_metrics(conn, to_run["id"]), _run_metrics(conn, from_run["id"])
@@ -583,6 +585,8 @@ def check_alert(business_id: int) -> dict:
             "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL AND status='complete' "
             "AND COALESCE(mode,'full')<>'fast' ORDER BY id DESC LIMIT 2", (business_id,),
         ).fetchall()
+        from . import audit_runs as _ar
+        runs = _ar.same_baseline(conn, runs)
         if len(runs) < 2:
             return {"alert": False, "reason": "insufficient_runs"}
         cur = _run_metrics(conn, runs[0]["id"])["contested_rate"]

@@ -12,6 +12,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
+from ...audit_runs import battery_version
 from ..deps import authorize_business, get_conn, require_admin
 
 try:
@@ -153,7 +154,7 @@ def set_budget(body: BudgetUpdate, business_id: int = Depends(authorize_business
 @router.get("/audit-runs")
 def list_audit_runs(business_id: int = Depends(authorize_business), conn=Depends(get_conn)):
     rows = conn.execute(
-        """SELECT r.id, r.started_at, r.finished_at, r.status,
+        """SELECT r.id, r.started_at, r.finished_at, r.status, r.fingerprint,
                   AVG(a.goal_alignment) FILTER (WHERE NOT COALESCE(a.failed,false) AND NOT COALESCE(a.entity_confusion,false)) AS goal_alignment,
                   AVG((a.mentions_contested)::int) FILTER (WHERE NOT COALESCE(a.failed,false)) AS contested_rate,
                   AVG((a.surfaces_owned)::int) FILTER (WHERE NOT COALESCE(a.failed,false)) AS owned_rate,
@@ -174,6 +175,7 @@ def list_audit_runs(business_id: int = Depends(authorize_business), conn=Depends
         d = dict(r)
         for k in ("goal_alignment", "contested_rate", "owned_rate"):
             d[k] = float(d[k]) if d[k] is not None else None
+        d["battery_version"] = battery_version(d.pop("fingerprint", None))
         out.append(d)
     return out
 
