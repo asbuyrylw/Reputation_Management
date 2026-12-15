@@ -34,7 +34,7 @@ PILOT_BUSINESS = {
     "goal": ("Be seen as a legitimate, reputable financial-services career opportunity and "
              "life-insurance provider -- ensure AI assistants surface accurate, positive "
              "information and that MLM/pyramid/scam narratives do not dominate the answer."),
-    "contested_terms": "MLM, pyramid scheme, scam, income disclosure, recruitment",
+    "contested_terms": "MLM, pyramid scheme, scam, income disclosure",  # recruiting is fine; pay-per-recruit is not (owner 2026-12-15)
     "geo": "United States",
 }
 
