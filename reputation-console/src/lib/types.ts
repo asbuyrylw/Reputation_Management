@@ -613,6 +613,8 @@ export interface SeriesPoint {
   engines?: string[];
   change?: ScoreChange | null;
   setup_changes?: string[]; // what differs from the previous audit's setup
+  new_baseline?: boolean; // the questions were reworded for this audit: don't compare with earlier scores
+  name_check?: import("./repScore").NameCheck | null; // the name-only question, never scored
   branded?: SubScore; // searches that name the business
   unbranded?: SubScore; // category / near-me searches that don't
 }
@@ -635,6 +637,7 @@ export interface AuditRun {
   n_answers: number;
   failed_count: number;
   failed_engines: number;
+  battery_version?: number; // question-set version; scores compare only within one version
 }
 
 export interface Answer {
@@ -890,6 +893,7 @@ export interface CompareResult {
 export interface CustomPrompt {
   id: number;
   prompt: string;
+  asked_as?: string; // the wording the audit uses (city or industry added)
   topic: string;
   tags: string;
   enabled: boolean;

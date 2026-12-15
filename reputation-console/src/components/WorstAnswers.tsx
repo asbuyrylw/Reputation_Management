@@ -1,12 +1,12 @@
 "use client";
 
-// "Worst things AI is saying now" — the lowest-scoring / contested / wrong-entity answers
+// "Worst things AI is saying now" — the lowest-scoring / contested answers
 // from the latest run, surfaced so the owner sees the problems without drilling into a run.
 // Reused on the dashboard and the Audits index.
 
 import Link from "next/link";
 import type { Answer, WorkOrder } from "@/lib/types";
-import { repScore, repBand, repClasses } from "@/lib/repScore";
+import { isScored, repScore, repBand, repClasses } from "@/lib/repScore";
 import { engineLabel } from "@/lib/engines";
 
 // A weak query from the gap model — carries the LLM-authored `fix` (and `addressed_by` topic)
@@ -14,7 +14,6 @@ import { engineLabel } from "@/lib/engines";
 export type WeakQuery = { prompt?: string; engine?: string; problem?: string; fix?: string; addressed_by?: string };
 
 function reason(a: Answer): string {
-  if (a.entity_confusion) return "AI is describing a different business with your name.";
   if (a.awareness === false) return "AI doesn't know your business here.";
   if (a.mentions_contested) return "AI raises a concern/complaint about you.";
   if ((a.goal_alignment ?? 0) < 0) return "AI leans unfavorable here.";
@@ -26,7 +25,6 @@ function reason(a: Answer): string {
 // even before the newer gap model has run.
 function fixFor(a: Answer, wq?: WeakQuery): string {
   if (wq?.fix) return wq.fix;
-  if (a.entity_confusion) return "Publish clear identity / disambiguation content (who you are, where, what you do) so AI stops confusing you with another business.";
   if (a.awareness === false) return "Create foundational owned content (About, Services, FAQ) so AI actually learns and can describe your business here.";
   if (a.mentions_contested) return "Answer this concern head-on with an honest, factual owned page, then earn third-party corroboration AI will cite.";
   if ((a.goal_alignment ?? 0) < 0) return "Out-produce the negative: an accurate, quotable, answer-first page that directly answers this question.";
@@ -52,7 +50,7 @@ export function WorstAnswers({
   workOrders?: WorkOrder[];
   showFix?: boolean;
 }) {
-  const scored = (answers ?? []).filter((a) => !a.failed && a.goal_alignment != null);
+  const scored = (answers ?? []).filter(isScored);
   const worst = [...scored].sort((a, b) => (a.goal_alignment ?? 0) - (b.goal_alignment ?? 0)).slice(0, limit);
   if (worst.length === 0) return null;
   const byPrompt = new Map<string, WeakQuery>();

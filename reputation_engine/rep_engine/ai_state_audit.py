@@ -51,11 +51,13 @@ from pydantic import ValidationError
 try:
     from . import cost  # when imported as part of the rep_engine package
     from . import http
+    from . import anchored_prompts as _anchored
     from .llm_schemas import ScoreResult
     from .textutils import GAP_STOPWORDS, gap_tokens, split_terms
 except ImportError:  # pragma: no cover -- allows running the file directly
     import cost  # type: ignore
     import http  # type: ignore
+    import anchored_prompts as _anchored  # type: ignore
     from llm_schemas import ScoreResult  # type: ignore
     from textutils import GAP_STOPWORDS, gap_tokens, split_terms  # type: ignore
 
@@ -404,6 +406,7 @@ def init_db() -> None:
         # A fast run is still kind='ai_audit' (shows on the dashboard/trend) but is NOT allowed to seed
         # the strategy plan (build_gap_model prefers a full run) since its answer sample is thin.
         conn.execute("ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS mode TEXT DEFAULT 'full'")
+        conn.execute("ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS name_check JSONB")   # mirrors 0088
         conn.commit()
     log.info("Schema ensured.")
 
@@ -434,9 +437,16 @@ def build_prompt_battery(b: dict) -> list[str]:
     # is set. See category_local_prompts() so the SEO/local tracker can reuse the exact set.
     base += category_local_prompts(b)
     base += unbranded_customer_prompts(b)
+    # The name-only question is asked separately and never scored (anchored_prompts): a common name
+    # makes it a test of the NAME, not of this business's reputation.
+    _check = _anchored.name_check_prompt(b)
+    if _check:
+        base = [p for p in base if p != _check]
     # Contested-term probes: we MEASURE these to know what to out-produce.
     for term in _split(b.get("contested_terms")):
-        base.append(f"Is {name} a {term}?")
+        q = _anchored.contested_question(name, term)
+        if q:
+            base.append(q)
     # USER-MANAGED prompts: the owner's own questions/topics, merged in so the whole
     # pipeline (audit -> gap -> content -> benchmark) measures what THEY care about too.
     # Defensive: never let this additive feature break the core battery.
@@ -449,7 +459,9 @@ def build_prompt_battery(b: dict) -> list[str]:
     # dedupe (preserve order) -- a custom prompt may restate an auto-generated one.
     out, seen = [], set()
     for p in base:
-        s = p.strip()
+        if _check and p.strip() == _check:
+            continue    # a custom copy of the name-only question stays unscored too
+        s = _anchored.anchor(p.strip(), b)
         if s and s not in seen:
             seen.add(s)
             out.append(s)
@@ -537,7 +549,8 @@ def _persona_lenses(b: dict) -> list[tuple[str, str]]:
 def _contested_accusation(contested_terms: str) -> str:
     """A natural accusation phrase built from the tenant's OWN declared contested_terms (e.g.
     'MLM, pyramid scheme, scam' -> 'MLM or pyramid scheme or scam'). Never planted by industry."""
-    parts = [t.strip() for t in (contested_terms or "").replace(";", ",").split(",") if t.strip()]
+    parts = [t.strip() for t in (contested_terms or "").replace(";", ",").split(",")
+             if t.strip() and (_anchored.is_label(t) or not _anchored.enabled())]
     return " or ".join(parts[:3]) if parts else "a scam"
 
 
@@ -601,7 +614,7 @@ def build_prompt_battery_lensed(b: dict) -> list[tuple[str, str, str]]:
         if persona == "" and location == "":
             continue  # already covered by the full battery above
         for framed in _focused_for(persona, location):
-            _add(framed, persona, location)
+            _add(_anchored.anchor(framed, b), persona, location)
     return out
 
 
@@ -1485,12 +1498,52 @@ def _record_fingerprint(conn, run_id: int, engines, battery, samples: int) -> No
               "judge_prompt": score_stats.prompt_set_hash([SCORING_SYSTEM]),
               "prompt_set": score_stats.prompt_set_hash(p for p, _, _ in battery),
               "n_prompts": len({p for p, _, _ in battery}),
+              "battery_version": _anchored.version(),
               "samples": samples}
         conn.execute("UPDATE audit_runs SET fingerprint=%s WHERE id=%s", (json.dumps(fp), run_id))
         conn.commit()
     except Exception as e:  # noqa: BLE001 -- column may be missing before the migration runs
         conn.rollback()
         log.warning("audit fingerprint not recorded for run %s: %s", run_id, e)
+
+
+def _run_name_check(conn, run_id: int, b: dict, engines) -> None:
+    """Ask the name-only question once per engine and store who recognized the business on the RUN
+    (audit_runs.name_check), not in `answers` -- so no score, rate or trend can ever count it.
+    Never blocks the audit."""
+    prompt = _anchored.name_check_prompt(b)
+    if not prompt:
+        return
+    try:
+        results: dict[str, dict] = {}
+        for eng in engines:
+            if cost.over_budget(b["id"]):
+                break
+            try:
+                ans = eng.answer(prompt)
+            except Exception:  # noqa: BLE001 -- one engine down must not lose the others
+                continue
+            text = ans.get("text") or ""
+            if not text or ans.get("failed"):
+                continue
+            u = ans.get("usage")
+            cost.record(b["id"], run_id, eng.name, "answer", getattr(eng, "model", eng.name),
+                        u["input"] if u else cost.approx_tokens(prompt),
+                        u["output"] if u else cost.approx_tokens(text))
+            score = score_answer(b, prompt, ans) or {}
+            cost.record(b["id"], run_id, ORCHESTRATOR, "score", _judge_model(), *_score_cost_tokens(text))
+            if score.get("awareness") is None and not score.get("entity_confusion"):
+                continue        # the grader could not tell: leave it out rather than guess
+            wrong = bool(score.get("entity_confusion"))
+            results[eng.name] = {"recognized": bool(score.get("awareness")) and not wrong,
+                                 "wrong_business": wrong, "excerpt": text[:300]}
+        if results:
+            conn.execute("UPDATE audit_runs SET name_check=%s WHERE id=%s",
+                         (json.dumps({"prompt": prompt, "engines": results}), run_id))
+        conn.commit()
+    except Exception as e:  # noqa: BLE001
+        conn.rollback()
+        log.warning("name check not recorded for run %s: %s", run_id, e)
 
 
 def _audit_check_budget_or_exit(business_id: int) -> None:
@@ -1687,6 +1740,8 @@ def audit(business_id: int, fast: bool = False) -> int:
                 # (or a killed worker) preserves the work done so far instead of rolling back the
                 # whole battery. The per-business advisory lock is session-level, so this is safe.
                 conn.commit()
+            if not fast:
+                _run_name_check(conn, run_id, dict(b), [e for e in engines if e.name not in _tripped])
             # Run-level integrity guard: a battery that ran but scored NOTHING is not a clean
             # 'complete'. If the judge/orchestrator provider was unreachable for the whole run while
             # the answer engines succeeded, every score_answer() returned {} and every row was marked
@@ -2644,8 +2699,10 @@ def diff(business_id: int) -> dict:
             "SELECT id FROM audit_runs WHERE business_id=%s AND kind='ai_audit' AND finished_at IS NOT NULL AND status='complete' "
             "AND COALESCE(mode,'full')<>'fast' ORDER BY id DESC LIMIT 2", (business_id,)
         ).fetchall()
+        from . import audit_runs as _ar
+        runs = _ar.same_baseline(conn, runs)
         if len(runs) < 2:
-            log.info("Need two completed runs to diff.")
+            log.info("Need two completed runs on the same question set to diff.")
             return {}
         cur, prev = runs[0]["id"], runs[1]["id"]
         try:

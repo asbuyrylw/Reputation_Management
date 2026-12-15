@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Answer } from "@/lib/types";
 import { AnswerCard } from "./AnswerCard";
 import { RepScoreBadge } from "./RepScoreBadge";
+import { isScored } from "@/lib/repScore";
 
 // Consolidates a run's answers into one collapsible row per question (prompt), instead of a
 // flat 80+ card scroll. Each row shows the average reputation score + which engines answered;
@@ -29,7 +30,7 @@ export function AnswersByPrompt({ answers }: { answers: Answer[] }) {
   const toggleAll = () => setOpen(allOpen ? new Set() : new Set(entries.map(([k]) => k)));
 
   const avgGA = (arr: Answer[]) => {
-    const v = arr.map((a) => a.goal_alignment).filter((x): x is number => x != null);
+    const v = arr.filter(isScored).map((a) => a.goal_alignment).filter((x): x is number => x != null);
     return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
   };
 
@@ -55,7 +56,7 @@ export function AnswersByPrompt({ answers }: { answers: Answer[] }) {
                 onClick={() => toggle(prompt)}
                 className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50"
               >
-                <RepScoreBadge goalAlignment={avgGA(arr)} />
+                <RepScoreBadge goalAlignment={avgGA(arr)} wrongBusiness={arr.some((a) => a.entity_confusion) && !arr.some(isScored)} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium text-slate-900">{prompt}</div>
                   <div className="truncate text-xs text-slate-400">

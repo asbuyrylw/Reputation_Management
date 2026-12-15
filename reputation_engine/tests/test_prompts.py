@@ -67,7 +67,9 @@ def test_only_enabled_merge_into_battery(fresh_schema):
 
     b = dict(conn.execute("SELECT * FROM businesses WHERE id=%s", (bid,)).fetchone())
     battery = m.build_prompt_battery(b)
-    assert "Custom ENABLED question about Subject Co" in battery
+    assert "Custom ENABLED question about Subject Co in Cincinnati" in battery   # says which Subject Co
+    asked = {r["prompt"]: r["asked_as"] for r in p.list_prompts(bid)}
+    assert asked["Custom ENABLED question about Subject Co"] in battery          # the list shows that wording
     assert "Custom DISABLED suggestion" not in battery
     assert len(battery) == len(set(battery))    # deduped
 

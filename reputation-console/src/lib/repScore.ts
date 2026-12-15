@@ -41,7 +41,28 @@ export interface ScoreChangeLite {
   shared_cells: number;
 }
 
+// An answer about a same-named but DIFFERENT business is left out of the score, so it must never be
+// listed or shown as a bad score for this one.
+export function isScored(a: { failed?: boolean | null; goal_alignment: number | null; entity_confusion?: boolean | null }): boolean {
+  return !a.failed && a.goal_alignment != null && a.entity_confusion !== true;
+}
+
+// The name-only question ("What is X?"): asked each audit, never part of the score.
+export interface NameCheck {
+  prompt: string;
+  engines: Record<string, { recognized: boolean; wrong_business: boolean; excerpt?: string }>;
+}
+
+export function nameCheckText(n: NameCheck | null | undefined): string | null {
+  const v = Object.values(n?.engines ?? {});
+  if (!n || v.length === 0) return null;
+  const knew = v.filter((x) => x.recognized).length;
+  return `Asked only “${n.prompt}” (not scored): ${knew} of ${v.length} AI engine${v.length === 1 ? "" : "s"} knew it was you.`;
+}
+
 export interface DashboardScore {
+  newBaseline: boolean; // first audit after the questions were reworded: earlier scores don't compare
+  nameCheck: NameCheck | null;
   score: number | null;
   band: { label: string; tone: RepTone };
   deltaVsLast: number | null;
@@ -62,6 +83,8 @@ export interface SubScoreLite {
 }
 
 type SeriesLike = {
+  new_baseline?: boolean;
+  name_check?: NameCheck | null;
   goal_alignment: number | null;
   date?: string;
   engines?: string[];
@@ -89,12 +112,17 @@ export function dashboardScore(series: SeriesLike[] | null | undefined): Dashboa
   const lastIdx = s.length - 1;
   const score = at(lastIdx);
   const prev = at(lastIdx - 1);
-  const first = at(0);
+  const newBaseline = s[lastIdx]?.new_baseline === true;
+  let start = 0;
+  s.forEach((p, i) => { if (p.new_baseline) start = i; });
+  const first = at(start);
   return {
+    newBaseline,
+    nameCheck: s[lastIdx]?.name_check ?? null,
     score,
     band: repBand(score),
-    deltaVsLast: score != null && prev != null ? score - prev : null,
-    deltaSinceStart: score != null && first != null && s.length >= 2 ? score - first : null,
+    deltaVsLast: score != null && prev != null && !newBaseline ? score - prev : null,
+    deltaSinceStart: score != null && first != null && lastIdx > start ? score - first : null,
     ci: s[lastIdx]?.score_ci ?? null,
     change: s[lastIdx]?.change ?? null,
     setupChanges: s[lastIdx]?.setup_changes ?? [],

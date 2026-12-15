@@ -86,6 +86,12 @@ def _confidence(n_windows: int) -> str:
     return "low"
 
 
+def _same_baseline(conn, runs: list) -> list:
+    """Never learn a 'gain' from a change in the audit questions themselves."""
+    from . import audit_runs as _ar
+    return _ar.same_baseline(conn, runs)
+
+
 def _ga(conn, run_id: int):
     v = conn.execute("SELECT AVG(goal_alignment) g FROM answers WHERE run_id=%s "
                      "AND NOT COALESCE(failed,false) AND NOT COALESCE(entity_confusion,false)",
@@ -102,6 +108,7 @@ def learn(business_id: int, quiet: bool = False) -> dict:
             "AND finished_at IS NOT NULL AND status='complete' AND COALESCE(mode,'full')<>'fast' "
             "ORDER BY id ASC", (business_id,),
         ).fetchall()
+        runs = _same_baseline(conn, runs)
         if len(runs) < 2:
             if not quiet:
                 log.info("Need >=2 completed runs to learn; have %d.", len(runs))
@@ -202,6 +209,7 @@ def task_impact(business_id: int) -> dict:
             "AND finished_at IS NOT NULL AND status='complete' AND COALESCE(mode,'full')<>'fast' "
             "ORDER BY id ASC", (business_id,),
         ).fetchall()
+        runs = _same_baseline(conn, runs)
         if len(runs) < 2:
             return {"windows": 0, "task_types": [], "unattributed_windows": 0,
                     "note": "Need >=2 completed audits to correlate task impact."}

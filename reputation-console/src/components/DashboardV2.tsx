@@ -7,7 +7,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Answer, LocalSeoGoal, CompareResult, LocalRankSummary, ShareOfVoice, WorkOrder } from "@/lib/types";
-import { changeText, repBand, repScore, type ScoreChangeLite, type SubScoreLite } from "@/lib/repScore";
+import { changeText, nameCheckText, repBand, repScore, type NameCheck, type ScoreChangeLite, type SubScoreLite } from "@/lib/repScore";
 
 type WeakQ = { prompt?: string; addressed_by?: string };
 const _norm = (s?: string | null) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -87,7 +87,6 @@ function ScoreGauge({ score }: { score: number | null }) {
 }
 
 function worstReason(a: Answer): string {
-  if (a.entity_confusion) return "AI describes a different business with your name";
   if (a.awareness === false) return "AI doesn't know your business here";
   if (a.mentions_contested) return "AI raises a concern about you";
   return "AI leans unfavorable here";
@@ -95,7 +94,8 @@ function worstReason(a: Answer): string {
 
 // The score card — gauge + band + delta + path-to-goal bar with ETA. Reused by the dashboard
 // ScoreHero (beside the worst answers) and the AI Visibility overview (beside "what it means").
-export function ScorePanel({ score, delta, goalScore, aiDate, aiMonths, eyebrow = "AI Reputation Score", ci, change, setupChanges, branded, unbranded, asOf, engines }: {
+export function ScorePanel({ score, delta, goalScore, aiDate, aiMonths, eyebrow = "AI Reputation Score", ci, change, setupChanges, branded, unbranded, asOf, engines, newBaseline, nameCheck }: {
+  newBaseline?: boolean; nameCheck?: NameCheck | null;
   score: number | null; delta?: number | null; goalScore: number | null;
   aiDate?: string | null; aiMonths?: number | null; eyebrow?: string;
   ci?: number | null; change?: ScoreChangeLite | null; setupChanges?: string[];
@@ -103,6 +103,7 @@ export function ScorePanel({ score, delta, goalScore, aiDate, aiMonths, eyebrow 
   asOf?: string | null; engines?: string[];
 }) {
   const ct = changeText(change);
+  const nc = nameCheckText(nameCheck);
   const sub = (x?: SubScoreLite | null) => (x && x.score != null ? `${x.score}${x.ci ? ` ± ${x.ci}` : ""}` : null);
   const bTxt = sub(branded), uTxt = sub(unbranded);
   const band = repBand(score);
@@ -139,6 +140,10 @@ export function ScorePanel({ score, delta, goalScore, aiDate, aiMonths, eyebrow 
               <span title="Category and 'best X near me' questions that don't name you">When customers search the category: <b className="text-ink-2">{uTxt}</b></span>
             </div>
           )}
+          {newBaseline && (
+            <div className="text-[12.5px] leading-snug text-ink-3"><b className="font-semibold text-ink-2">New starting point.</b> The audit questions now say which business is meant, so this score shouldn&apos;t be compared with earlier ones.</div>
+          )}
+          {nc && <div className="text-[12.5px] leading-snug text-ink-4">{nc}</div>}
           {setupChanges && setupChanges.length > 0 && (
             <div className="text-[12.5px] leading-snug text-ink-4">Setup changed since the last audit: {setupChanges.join("; ")}. The change above compares only the questions and engines both audits had.</div>
           )}
@@ -196,7 +201,8 @@ export function WorstAnswersPanel({ worst, limit = 2, workOrders, weak }: { wors
   );
 }
 
-export function ScoreHero({ score, delta, goalScore, aiDate, aiMonths, worst, workOrders, weak, ci, change, setupChanges, branded, unbranded, asOf, engines }: {
+export function ScoreHero({ score, delta, goalScore, aiDate, aiMonths, worst, workOrders, weak, ci, change, setupChanges, branded, unbranded, asOf, engines, newBaseline, nameCheck }: {
+  newBaseline?: boolean; nameCheck?: NameCheck | null;
   ci?: number | null; change?: ScoreChangeLite | null; setupChanges?: string[];
   branded?: SubScoreLite | null; unbranded?: SubScoreLite | null;
   asOf?: string | null; engines?: string[];
@@ -205,7 +211,7 @@ export function ScoreHero({ score, delta, goalScore, aiDate, aiMonths, worst, wo
 }) {
   return (
     <section className="mb-5 grid grid-cols-1 gap-5 lg:grid-cols-[1.55fr_1fr]">
-      <ScorePanel score={score} delta={delta} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} ci={ci} change={change} setupChanges={setupChanges} branded={branded} unbranded={unbranded} asOf={asOf} engines={engines} />
+      <ScorePanel score={score} delta={delta} goalScore={goalScore} aiDate={aiDate} aiMonths={aiMonths} ci={ci} change={change} setupChanges={setupChanges} branded={branded} unbranded={unbranded} asOf={asOf} engines={engines} newBaseline={newBaseline} nameCheck={nameCheck} />
       <WorstAnswersPanel worst={worst} workOrders={workOrders} weak={weak} />
     </section>
   );

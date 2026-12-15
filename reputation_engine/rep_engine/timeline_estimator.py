@@ -178,6 +178,8 @@ def _observed_velocity(conn, business_id: int) -> dict:
         "AND finished_at IS NOT NULL AND status='complete' AND COALESCE(mode,'full')<>'fast' "
         "ORDER BY finished_at ASC", (business_id,),
     ).fetchall()
+    from . import audit_runs as _ar
+    runs = _ar.same_baseline(conn, runs)     # reworded questions are a new start, not a pace
     pts, t0 = [], None
     first_ga = last_ga = None
     last_at = None

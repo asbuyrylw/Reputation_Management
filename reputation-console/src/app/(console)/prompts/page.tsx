@@ -28,7 +28,7 @@ export default function PromptsPage() {
   const enabled = rows.filter((r) => r.enabled);
   const suggestions = rows.filter((r) => r.source === "ai_suggested" && !r.enabled);
   const paused = rows.filter((r) => !r.enabled && r.source !== "ai_suggested");
-  const customTexts = new Set(enabled.map((r) => r.prompt));
+  const customTexts = new Set(enabled.flatMap((r) => [r.prompt, r.asked_as ?? r.prompt]));
 
   const runSuggest = () =>
     suggest.mutate(
@@ -40,6 +40,9 @@ export default function PromptsPage() {
     <div className="flex items-start justify-between gap-3 border-t border-slate-100 py-2.5 first:border-0">
       <div className="min-w-0">
         <p className="text-sm text-slate-900">{p.prompt}</p>
+        {p.asked_as && p.asked_as !== p.prompt && (
+          <p className="mt-0.5 text-xs text-slate-500">Asked as: {p.asked_as}</p>
+        )}
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
           {p.topic && <span className="rounded bg-slate-100 px-1.5 py-0.5">{p.topic}</span>}
           {(p.tags || "")

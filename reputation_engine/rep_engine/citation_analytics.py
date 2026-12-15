@@ -315,7 +315,7 @@ def momentum(business_id: int, quiet: bool = False) -> dict:
     with db() as conn:
         biz = conn.execute("SELECT * FROM businesses WHERE id=%s", (business_id,)).fetchone()
         from . import audit_runs
-        runs = audit_runs.recent_full_runs(conn, business_id, limit=2)
+        runs = audit_runs.same_baseline(conn, audit_runs.recent_full_runs(conn, business_id, limit=2))
         if len(runs) < 2:
             if not quiet:
                 log.info("Need two completed runs for momentum.")

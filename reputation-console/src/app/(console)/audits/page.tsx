@@ -162,7 +162,8 @@ export default function AuditsPage() {
 
   const score = repScore(latest?.goal_alignment ?? null);
   const prevScore = repScore(prev?.goal_alignment ?? null);
-  const delta = score != null && prevScore != null ? score - prevScore : null;
+  const sameQuestions = (latest?.battery_version ?? 1) === (prev?.battery_version ?? 1);
+  const delta = score != null && prevScore != null && sameQuestions ? score - prevScore : null;
   // scores oldest -> newest for the sparkline
   const scoreSeries = [...data]
     .reverse()
